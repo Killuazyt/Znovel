@@ -1,0 +1,63 @@
+import type { ChapterPipelineInput } from "@znovel/shared";
+
+function listBlock(title: string, items: string[]): string {
+  if (items.length === 0) {
+    return `${title}: none`;
+  }
+  return `${title}:\n${items.map((item) => `- ${item}`).join("\n")}`;
+}
+
+export function buildContext(input: ChapterPipelineInput): string {
+  return [
+    `Project: ${input.project.title}`,
+    `Premise: ${input.project.premise || "未填写"}`,
+    `Current chapter: ${input.chapter.title}`,
+    listBlock(
+      "Recent chapters",
+      input.recentChapters.map((chapter) => `${chapter.title}: ${chapter.summary || chapter.markdown.slice(0, 160)}`)
+    ),
+    listBlock("Characters", input.characters.map((character) => `${character.name} (${character.role}): ${character.description}`)),
+    listBlock("World items", input.worldItems.map((item) => `${item.category}/${item.name}: ${item.content}`)),
+    listBlock("Outlines", input.outlines.map((outline) => `${outline.title}: ${outline.content}`)),
+    listBlock("Open foreshadows", input.foreshadows.map((item) => `${item.title}: ${item.note}`)),
+    listBlock("Memories", input.memories.map((memory) => `${memory.category}/${memory.subject}: ${memory.content}`))
+  ].join("\n\n");
+}
+
+export function plannerPrompt(context: string): string {
+  return `You are the Planner agent for Znovel. Produce a concise chapter task brief in Chinese.\n\n${context}`;
+}
+
+export function writerPrompt(context: string, plan: string, existingDraft: string, review?: string): string {
+  const mode = review ? "revision pass" : "draft pass";
+  return [
+    `You are the Writer agent for Znovel. Write Chinese web-novel style Markdown. This is the ${mode}.`,
+    context,
+    `Plan:\n${plan}`,
+    existingDraft ? `Existing draft:\n${existingDraft}` : "",
+    review ? `Reviewer notes:\n${review}` : "",
+    "Return only the chapter Markdown."
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function reviewerPrompt(context: string, plan: string, draft: string): string {
+  return [
+    "You are the Reviewer agent for Znovel. Review consistency, character behavior, pacing, foreshadowing, and reader pull.",
+    context,
+    `Plan:\n${plan}`,
+    `Draft:\n${draft}`,
+    "Return actionable Chinese review notes."
+  ].join("\n\n");
+}
+
+export function archivistPrompt(context: string, finalMarkdown: string): string {
+  return [
+    "You are the Archivist agent for Znovel. Extract durable story memory from the final chapter.",
+    "Return compact JSON with shape: {\"summary\":\"...\",\"memories\":[{\"category\":\"summary|character_state|world_rule|foreshadow|style|note\",\"subject\":\"...\",\"content\":\"...\"}]}",
+    context,
+    `Final chapter:\n${finalMarkdown}`
+  ].join("\n\n");
+}
+
