@@ -25,13 +25,18 @@ export function buildContext(input: ChapterPipelineInput): string {
 }
 
 export function plannerPrompt(context: string): string {
-  return `You are the Planner agent for Znovel. Produce a concise chapter task brief in Chinese.\n\n${context}`;
+  return [
+    "You are the Planner agent for Znovel.",
+    "Produce a concise Chinese chapter task brief with goal, conflict, must-keep facts, must-avoid risks, and ending hook.",
+    context
+  ].join("\n\n");
 }
 
 export function writerPrompt(context: string, plan: string, existingDraft: string, review?: string): string {
   const mode = review ? "revision pass" : "draft pass";
   return [
     `You are the Writer agent for Znovel. Write Chinese web-novel style Markdown. This is the ${mode}.`,
+    "Keep continuity strict, avoid generic AI-sounding summaries, and write concrete scene action.",
     context,
     `Plan:\n${plan}`,
     existingDraft ? `Existing draft:\n${existingDraft}` : "",
@@ -45,10 +50,10 @@ export function writerPrompt(context: string, plan: string, existingDraft: strin
 export function reviewerPrompt(context: string, plan: string, draft: string): string {
   return [
     "You are the Reviewer agent for Znovel. Review consistency, character behavior, pacing, foreshadowing, and reader pull.",
+    "Return actionable Chinese review notes grouped by severity.",
     context,
     `Plan:\n${plan}`,
-    `Draft:\n${draft}`,
-    "Return actionable Chinese review notes."
+    `Draft:\n${draft}`
   ].join("\n\n");
 }
 
@@ -60,4 +65,3 @@ export function archivistPrompt(context: string, finalMarkdown: string): string 
     `Final chapter:\n${finalMarkdown}`
   ].join("\n\n");
 }
-

@@ -66,26 +66,96 @@ app.whenReady().then(() => {
   service = new AppService();
 
   ipcMain.handle("projects:list", () => service.repo.listProjects());
-  ipcMain.handle("projects:create", (_event, input: { title: string; premise?: string }) => service.repo.createProject(input));
-  ipcMain.handle("projects:update", (_event, projectId: string, input: { title?: string; premise?: string }) =>
+  ipcMain.handle("projects:create", (_event, input: Parameters<typeof service.repo.createProject>[0]) => service.repo.createProject(input));
+  ipcMain.handle("projects:update", (_event, projectId: string, input: Parameters<typeof service.repo.updateProject>[1]) =>
     service.repo.updateProject(projectId, input)
   );
 
   ipcMain.handle("chapters:list", (_event, projectId: string) => service.repo.listChapters(projectId));
   ipcMain.handle("chapters:create", (_event, input: { projectId: string; title?: string }) => service.repo.createChapter(input));
-  ipcMain.handle("chapters:update", (_event, chapterId: string, input: { title?: string; markdown?: string }) =>
+  ipcMain.handle("chapters:update", (_event, chapterId: string, input: Parameters<typeof service.repo.updateChapter>[1]) =>
     service.repo.updateChapter(chapterId, input)
   );
   ipcMain.handle("chapters:exportMarkdown", (_event, chapterId: string) => service.exportChapterMarkdown(chapterId));
 
+  ipcMain.handle("storyBible:get", (_event, projectId: string) => service.repo.getStoryBible(projectId));
+  ipcMain.handle("storyBible:update", (_event, projectId: string, input: Parameters<typeof service.repo.updateStoryBible>[1]) =>
+    service.repo.updateStoryBible(projectId, input)
+  );
+  ipcMain.handle("generationConfigs:list", (_event, projectId: string) => service.repo.listGenerationConfigs(projectId));
+  ipcMain.handle("generationConfigs:create", (_event, input: Parameters<typeof service.repo.createGenerationConfig>[0]) =>
+    service.repo.createGenerationConfig(input)
+  );
+  ipcMain.handle("generationConfigs:update", (_event, configId: string, input: Parameters<typeof service.repo.updateGenerationConfig>[1]) =>
+    service.repo.updateGenerationConfig(configId, input)
+  );
+  ipcMain.handle("knowledgeDocuments:list", (_event, projectId: string) => service.repo.listKnowledgeDocuments(projectId));
+  ipcMain.handle("knowledgeDocuments:create", (_event, input: Parameters<typeof service.repo.createKnowledgeDocument>[0]) =>
+    service.repo.createKnowledgeDocument(input)
+  );
+  ipcMain.handle("knowledgeDocuments:update", (_event, documentId: string, input: Parameters<typeof service.repo.updateKnowledgeDocument>[1]) =>
+    service.repo.updateKnowledgeDocument(documentId, input)
+  );
+  ipcMain.handle("conversation:list", (_event, projectId: string) => service.repo.listConversationMessages(projectId));
+  ipcMain.handle("conversation:create", (_event, input: Parameters<typeof service.repo.createConversationMessage>[0]) =>
+    service.repo.createConversationMessage(input)
+  );
+
   ipcMain.handle("memories:list", (_event, projectId: string) => service.repo.listMemories(projectId));
+  ipcMain.handle("characters:list", (_event, projectId: string) => service.repo.listCharacters(projectId));
+  ipcMain.handle("characters:create", (_event, input: { projectId: string; name: string; role?: string; description?: string }) =>
+    service.repo.createCharacter(input)
+  );
+  ipcMain.handle("characters:update", (_event, characterId: string, input: Parameters<typeof service.repo.updateCharacter>[1]) =>
+    service.repo.updateCharacter(characterId, input)
+  );
+  ipcMain.handle("worldItems:list", (_event, projectId: string) => service.repo.listWorldItems(projectId));
+  ipcMain.handle("worldItems:create", (_event, input: { projectId: string; name: string; category?: string; content?: string }) =>
+    service.repo.createWorldItem(input)
+  );
+  ipcMain.handle("worldItems:update", (_event, worldItemId: string, input: Parameters<typeof service.repo.updateWorldItem>[1]) =>
+    service.repo.updateWorldItem(worldItemId, input)
+  );
+  ipcMain.handle("outlines:list", (_event, projectId: string) => service.repo.listOutlines(projectId));
+  ipcMain.handle("outlines:create", (_event, input: { projectId: string; chapterId?: string | null; title: string; content?: string }) =>
+    service.repo.createOutline(input)
+  );
+  ipcMain.handle("outlines:update", (_event, outlineId: string, input: Parameters<typeof service.repo.updateOutline>[1]) =>
+    service.repo.updateOutline(outlineId, input)
+  );
+  ipcMain.handle("foreshadows:list", (_event, projectId: string) => service.repo.listForeshadows(projectId));
+  ipcMain.handle("foreshadows:create", (_event, input: { projectId: string; chapterId?: string | null; title: string; note?: string }) =>
+    service.repo.createForeshadow(input)
+  );
+  ipcMain.handle("foreshadows:update", (_event, foreshadowId: string, input: Parameters<typeof service.repo.updateForeshadow>[1]) =>
+    service.repo.updateForeshadow(foreshadowId, input)
+  );
+  ipcMain.handle("foreshadows:updateStatus", (_event, foreshadowId: string, status: "open" | "resolved") =>
+    service.repo.updateForeshadowStatus(foreshadowId, status)
+  );
   ipcMain.handle("agentRuns:list", (_event, chapterId: string) => service.repo.listAgentRuns(chapterId));
   ipcMain.handle("agent:runChapterPipeline", (_event, input: { projectId: string; chapterId: string; useMock: boolean }) =>
     service.runAgentPipeline(input)
   );
+  ipcMain.handle("generationSteps:listRuns", (_event, projectId: string) => service.listGenerationStepRuns(projectId));
+  ipcMain.handle("generationSteps:runArchitecture", (_event, input: { projectId: string; useMock: boolean; userNote?: string }) =>
+    service.runArchitectureStep(input)
+  );
+  ipcMain.handle("generationSteps:runDirectory", (_event, input: { projectId: string; useMock: boolean; userNote?: string }) =>
+    service.runDirectoryStep(input)
+  );
+  ipcMain.handle(
+    "generationSteps:runChapterDraft",
+    (_event, input: { projectId: string; chapterId: string; useMock: boolean; userNote?: string }) => service.runChapterDraftStep(input)
+  );
+  ipcMain.handle(
+    "generationSteps:finalizeChapter",
+    (_event, input: { projectId: string; chapterId: string; useMock: boolean; userNote?: string }) => service.runFinalizeChapterStep(input)
+  );
 
   ipcMain.handle("settings:getModelConfig", () => service.getModelConfig());
   ipcMain.handle("settings:saveModelConfig", (_event, input) => service.saveModelConfig(input));
+  ipcMain.handle("settings:listModels", (_event, input) => service.listModels(input));
 
   createWindow();
 

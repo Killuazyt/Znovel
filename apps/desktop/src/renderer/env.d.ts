@@ -1,10 +1,9 @@
-import type { ZnovelApi } from "../preload/index.js";
+import type { ZnovelApi } from "./api-types.js";
 
 declare global {
   interface Window {
-    znovel: ZnovelApi;
+    znovel?: ZnovelApi;
   }
 }
 
 export {};
-

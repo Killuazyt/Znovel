@@ -5,6 +5,10 @@ export interface Project {
   title: string;
   premise: string;
   language: "zh" | "en";
+  genre: string;
+  targetChapters: number;
+  targetWordsPerChapter: number;
+  status: "planning" | "drafting" | "reviewing" | "completed" | "archived";
   createdAt: string;
   updatedAt: string;
 }
@@ -26,9 +30,103 @@ export interface Chapter {
   position: number;
   status: "draft" | "reviewed" | "accepted";
   markdown: string;
+  draftMarkdown: string;
+  acceptedMarkdown: string;
+  reviewNotes: string;
+  generationStatus: "idle" | "generating" | "draft_ready" | "accepted" | "failed";
   summary: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GenerationConfig {
+  id: EntityId;
+  projectId: EntityId;
+  name: string;
+  baseURL: string;
+  model: string;
+  role: "default" | "architecture" | "directory" | "draft" | "review" | "summary";
+  temperature: number;
+  maxTokens: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StoryBible {
+  id: EntityId;
+  projectId: EntityId;
+  coreSeed: string;
+  worldview: string;
+  characterMotivations: string;
+  trilogyStructure: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeDocument {
+  id: EntityId;
+  projectId: EntityId;
+  title: string;
+  source: string;
+  content: string;
+  segmentStatus: "pending" | "segmented" | "failed";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationMessage {
+  id: EntityId;
+  projectId: EntityId;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  toolName: string | null;
+  createdAt: string;
+}
+
+export type GenerationStepKind = "architecture" | "directory" | "chapterDraft" | "finalizeMemory";
+export type GenerationStepStatus = "running" | "succeeded" | "failed";
+
+export interface GenerationStepRun {
+  id: EntityId;
+  projectId: EntityId;
+  chapterId: EntityId | null;
+  step: GenerationStepKind;
+  status: GenerationStepStatus;
+  model: string;
+  inputSummary: string;
+  outputSummary: string;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArchitectureGenerationResult {
+  storyBible: Pick<StoryBible, "coreSeed" | "worldview" | "characterMotivations" | "trilogyStructure">;
+  characters: Array<Pick<CharacterProfile, "name" | "role" | "description">>;
+  worldItems: Array<Pick<WorldItem, "name" | "category" | "content">>;
+  summary: string;
+}
+
+export interface DirectoryGenerationResult {
+  chapters: Array<{ title: string; outline: string; hook: string }>;
+  foreshadows: Array<{ title: string; note: string; chapterTitle?: string }>;
+  summary: string;
+}
+
+export interface ChapterDraftGenerationResult {
+  chapterId: EntityId;
+  draftMarkdown: string;
+  reviewNotes: string;
+  summary: string;
+}
+
+export interface FinalizeChapterResult {
+  chapterId: EntityId;
+  acceptedMarkdown: string;
+  summary: string;
+  reviewNotes: string;
+  memoriesToCreate: Array<Pick<MemoryEntry, "category" | "subject" | "content">>;
+  foreshadowsToResolve: string[];
 }
 
 export interface CharacterProfile {
@@ -131,4 +229,3 @@ export interface ChapterPipelineResult {
   review: string;
   memoriesToCreate: Array<Pick<MemoryEntry, "category" | "subject" | "content">>;
 }
-

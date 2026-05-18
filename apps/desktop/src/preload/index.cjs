@@ -12,17 +12,63 @@ const api = {
     update: (chapterId, input) => ipcRenderer.invoke("chapters:update", chapterId, input),
     exportMarkdown: (chapterId) => ipcRenderer.invoke("chapters:exportMarkdown", chapterId)
   },
+  storyBible: {
+    get: (projectId) => ipcRenderer.invoke("storyBible:get", projectId),
+    update: (projectId, input) => ipcRenderer.invoke("storyBible:update", projectId, input)
+  },
+  generationConfigs: {
+    list: (projectId) => ipcRenderer.invoke("generationConfigs:list", projectId),
+    create: (input) => ipcRenderer.invoke("generationConfigs:create", input),
+    update: (configId, input) => ipcRenderer.invoke("generationConfigs:update", configId, input)
+  },
+  knowledgeDocuments: {
+    list: (projectId) => ipcRenderer.invoke("knowledgeDocuments:list", projectId),
+    create: (input) => ipcRenderer.invoke("knowledgeDocuments:create", input),
+    update: (documentId, input) => ipcRenderer.invoke("knowledgeDocuments:update", documentId, input)
+  },
+  conversation: {
+    list: (projectId) => ipcRenderer.invoke("conversation:list", projectId),
+    create: (input) => ipcRenderer.invoke("conversation:create", input)
+  },
+  characters: {
+    list: (projectId) => ipcRenderer.invoke("characters:list", projectId),
+    create: (input) => ipcRenderer.invoke("characters:create", input),
+    update: (characterId, input) => ipcRenderer.invoke("characters:update", characterId, input)
+  },
+  worldItems: {
+    list: (projectId) => ipcRenderer.invoke("worldItems:list", projectId),
+    create: (input) => ipcRenderer.invoke("worldItems:create", input),
+    update: (worldItemId, input) => ipcRenderer.invoke("worldItems:update", worldItemId, input)
+  },
+  outlines: {
+    list: (projectId) => ipcRenderer.invoke("outlines:list", projectId),
+    create: (input) => ipcRenderer.invoke("outlines:create", input),
+    update: (outlineId, input) => ipcRenderer.invoke("outlines:update", outlineId, input)
+  },
+  foreshadows: {
+    list: (projectId) => ipcRenderer.invoke("foreshadows:list", projectId),
+    create: (input) => ipcRenderer.invoke("foreshadows:create", input),
+    update: (foreshadowId, input) => ipcRenderer.invoke("foreshadows:update", foreshadowId, input),
+    updateStatus: (foreshadowId, status) => ipcRenderer.invoke("foreshadows:updateStatus", foreshadowId, status)
+  },
   memories: {
     list: (projectId) => ipcRenderer.invoke("memories:list", projectId)
   },
   agent: {
     runChapterPipeline: (input) => ipcRenderer.invoke("agent:runChapterPipeline", input)
   },
+  generationSteps: {
+    listRuns: (projectId) => ipcRenderer.invoke("generationSteps:listRuns", projectId),
+    runArchitecture: (input) => ipcRenderer.invoke("generationSteps:runArchitecture", input),
+    runDirectory: (input) => ipcRenderer.invoke("generationSteps:runDirectory", input),
+    runChapterDraft: (input) => ipcRenderer.invoke("generationSteps:runChapterDraft", input),
+    finalizeChapter: (input) => ipcRenderer.invoke("generationSteps:finalizeChapter", input)
+  },
   settings: {
     getModelConfig: () => ipcRenderer.invoke("settings:getModelConfig"),
-    saveModelConfig: (input) => ipcRenderer.invoke("settings:saveModelConfig", input)
+    saveModelConfig: (input) => ipcRenderer.invoke("settings:saveModelConfig", input),
+    listModels: (input) => ipcRenderer.invoke("settings:listModels", input)
   }
 };
 
 contextBridge.exposeInMainWorld("znovel", api);
-

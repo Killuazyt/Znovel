@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { MockLLMClient, runChapterPipeline } from "../src/index.js";
+import {
+  finalizeChapterMemory,
+  generateArchitecture,
+  generateChapterDraft,
+  generateDirectory,
+  MockLLMClient,
+  runChapterPipeline
+} from "../src/index.js";
 
 describe("runChapterPipeline", () => {
   it("runs the four-agent loop with a mock model", async () => {
@@ -44,3 +51,82 @@ describe("runChapterPipeline", () => {
   });
 });
 
+describe("phase two generation steps", () => {
+  it("runs architecture, directory, draft, and finalize steps with a mock model", async () => {
+    const now = new Date().toISOString();
+    const project = {
+      id: "p-step",
+      title: "Step Story",
+      premise: "A local-first story.",
+      language: "zh" as const,
+      genre: "sci-fi",
+      targetChapters: 20,
+      targetWordsPerChapter: 3000,
+      status: "planning" as const,
+      createdAt: now,
+      updatedAt: now
+    };
+    const client = new MockLLMClient();
+
+    const architecture = await generateArchitecture({ project }, client);
+    const storyBible = {
+      id: "b1",
+      projectId: project.id,
+      ...architecture.storyBible,
+      createdAt: now,
+      updatedAt: now
+    };
+    const directory = await generateDirectory({ project, storyBible }, client);
+    const chapter = {
+      id: "c1",
+      projectId: project.id,
+      volumeId: null,
+      title: directory.chapters[0]?.title ?? "Chapter 1",
+      position: 1,
+      status: "draft" as const,
+      markdown: "",
+      draftMarkdown: "",
+      acceptedMarkdown: "",
+      reviewNotes: "",
+      generationStatus: "idle" as const,
+      summary: "",
+      createdAt: now,
+      updatedAt: now
+    };
+    const draft = await generateChapterDraft(
+      {
+        project,
+        storyBible,
+        chapter,
+        recentChapters: [],
+        characters: [],
+        worldItems: [],
+        outlines: [],
+        foreshadows: [],
+        memories: []
+      },
+      client
+    );
+    const finalized = await finalizeChapterMemory(
+      {
+        project,
+        storyBible,
+        chapter: { ...chapter, draftMarkdown: draft.draftMarkdown },
+        recentChapters: [],
+        characters: [],
+        worldItems: [],
+        outlines: [],
+        foreshadows: [],
+        memories: []
+      },
+      client
+    );
+
+    expect(architecture.storyBible.coreSeed).toBeTruthy();
+    expect(directory.chapters.length).toBeGreaterThan(0);
+    expect(draft.draftMarkdown).toContain("#");
+    expect(chapter.acceptedMarkdown).toBe("");
+    expect(finalized.acceptedMarkdown).toContain("#");
+    expect(finalized.memoriesToCreate.length).toBeGreaterThan(0);
+  });
+});
