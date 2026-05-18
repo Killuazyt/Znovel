@@ -52,4 +52,3 @@ Znovel uses an OpenAI-compatible API shape:
 - `apiKey`
 
 This works with OpenAI and other providers that expose compatible `/chat/completions` endpoints.
-
