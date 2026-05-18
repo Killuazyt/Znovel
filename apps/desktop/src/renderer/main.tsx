@@ -3,6 +3,35 @@ import { createRoot } from "react-dom/client";
 import type { AgentStepResult, Chapter, ChapterPipelineResult, MemoryEntry, OpenAICompatibleConfig, Project } from "@znovel/shared";
 import "./styles.css";
 
+function showBootError(error: unknown): void {
+  const message = error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error);
+  const root = document.getElementById("root");
+  if (root) {
+    root.innerHTML = `<div style="padding:24px;font-family:system-ui,sans-serif;color:#1d232a;white-space:pre-wrap;"><h1 style="font-size:20px;margin:0 0 12px;">Znovel 启动失败</h1><p>${escapeHtml(message)}</p></div>`;
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    };
+    return entities[char] ?? char;
+  });
+}
+
+window.addEventListener("error", (event) => {
+  showBootError(event.error ?? event.message);
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  showBootError(event.reason);
+});
+
 function App(): React.ReactElement {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
@@ -290,5 +319,15 @@ function AgentSteps({ steps }: { steps: AgentStepResult[] }): React.ReactElement
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
-
+try {
+  const root = document.getElementById("root");
+  if (!root) {
+    throw new Error("Missing #root element.");
+  }
+  if (!window.znovel) {
+    throw new Error("Electron preload API window.znovel is unavailable.");
+  }
+  createRoot(root).render(<App />);
+} catch (error) {
+  showBootError(error);
+}

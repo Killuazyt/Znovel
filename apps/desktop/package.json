@@ -5,7 +5,7 @@
   "type": "module",
   "main": "dist/main/index.js",
   "scripts": {
-    "dev": "pnpm --filter @znovel/shared build && pnpm --filter @znovel/db build && pnpm --filter @znovel/core build && tsc -p tsconfig.main.json && concurrently -k \"vite --host 127.0.0.1 --port 5173\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron.cmd dist/main/index.js\"",
+    "dev": "pnpm --filter @znovel/shared build && pnpm --filter @znovel/db build && pnpm --filter @znovel/core build && tsc -p tsconfig.main.json && concurrently -k \"vite --host 127.0.0.1 --port 5173\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 ZNOVEL_USER_DATA_DIR=%TEMP%/ZnovelDev electron.cmd --no-sandbox --disable-gpu --disable-gpu-compositing --disable-software-rasterizer dist/main/index.js\"",
     "build": "pnpm --filter @znovel/shared build && pnpm --filter @znovel/db build && pnpm --filter @znovel/core build && tsc -p tsconfig.main.json && vite build",
     "test": "vitest run --passWithNoTests",
     "typecheck": "pnpm --filter @znovel/shared build && pnpm --filter @znovel/db build && pnpm --filter @znovel/core build && tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
@@ -16,7 +16,6 @@
     "@znovel/core": "workspace:*",
     "@znovel/db": "workspace:*",
     "@znovel/shared": "workspace:*",
-    "electron": "^39.2.4",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "vite": "^7.2.4"
@@ -27,6 +26,7 @@
     "@types/react-dom": "^19.2.3",
     "concurrently": "^9.2.1",
     "cross-env": "^10.1.0",
+    "electron": "^36.9.5",
     "typescript": "^5.9.3",
     "vitest": "^4.0.13",
     "wait-on": "^9.0.3"

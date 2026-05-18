@@ -13,7 +13,17 @@ export class AppService {
   constructor() {
     const userData = app.getPath("userData");
     mkdirSync(userData, { recursive: true });
-    const db = openZnovelDatabase(join(userData, "znovel.sqlite"));
+    const dbPath = join(userData, "znovel.sqlite");
+    let db;
+    try {
+      db = openZnovelDatabase(dbPath);
+    } catch (error) {
+      console.error("[znovel] failed to open SQLite file, falling back to in-memory database", {
+        dbPath,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      db = openZnovelDatabase(":memory:");
+    }
     this.repo = new ZnovelRepository(db);
     this.secureStore = new SecureStore(join(userData, "secrets.json"));
   }
@@ -128,4 +138,3 @@ export class AppService {
     return result.filePath;
   }
 }
-
