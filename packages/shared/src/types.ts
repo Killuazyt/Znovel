@@ -74,6 +74,35 @@ export interface KnowledgeDocument {
   updatedAt: string;
 }
 
+export interface KnowledgeChunk {
+  id: EntityId;
+  projectId: EntityId;
+  documentId: EntityId;
+  position: number;
+  content: string;
+  tokenEstimate: number;
+  createdAt: string;
+}
+
+export interface KnowledgeSearchResult {
+  chunk: KnowledgeChunk;
+  documentTitle: string;
+  documentSource: string;
+  rank: number;
+  snippet: string;
+}
+
+export interface ChapterKnowledgeReference {
+  id: EntityId;
+  projectId: EntityId;
+  chapterId: EntityId;
+  chunkId: EntityId;
+  documentTitle: string;
+  documentSource: string;
+  snippet: string;
+  createdAt: string;
+}
+
 export interface ConversationMessage {
   id: EntityId;
   projectId: EntityId;
@@ -81,6 +110,51 @@ export interface ConversationMessage {
   content: string;
   toolName: string | null;
   createdAt: string;
+}
+
+export type ConversationToolName =
+  | "createCharacter"
+  | "updateWorldItem"
+  | "createOutline"
+  | "runArchitectureGeneration"
+  | "runChapterGeneration"
+  | "reviewChapter"
+  | "queryKnowledge"
+  | "summarizeProjectState";
+
+export type ConversationToolRunStatus = "pending" | "running" | "succeeded" | "failed";
+export type ConversationRiskLevel = "low" | "medium" | "high";
+
+export interface ConversationDraftAction {
+  id: EntityId;
+  projectId: EntityId;
+  userMessageId: EntityId;
+  toolName: ConversationToolName;
+  riskLevel: ConversationRiskLevel;
+  summary: string;
+  target: string;
+  input: Record<string, unknown>;
+  requiresConfirmation: boolean;
+  createdAt: string;
+}
+
+export interface ConversationSendResult {
+  userMessage: ConversationMessage;
+  action: ConversationDraftAction;
+}
+
+export interface ConversationToolRun {
+  id: EntityId;
+  projectId: EntityId;
+  userMessageId: EntityId | null;
+  toolName: ConversationToolName;
+  status: ConversationToolRunStatus;
+  riskLevel: ConversationRiskLevel;
+  inputSummary: string;
+  outputSummary: string;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type GenerationStepKind = "architecture" | "directory" | "chapterDraft" | "finalizeMemory";
@@ -118,6 +192,7 @@ export interface ChapterDraftGenerationResult {
   draftMarkdown: string;
   reviewNotes: string;
   summary: string;
+  knowledgeReferences?: KnowledgeSearchResult[];
 }
 
 export interface FinalizeChapterResult {
@@ -125,6 +200,9 @@ export interface FinalizeChapterResult {
   acceptedMarkdown: string;
   summary: string;
   reviewNotes: string;
+  reviewReport: ReviewReport;
+  memorySuggestions: Array<Pick<MemorySuggestion, "category" | "subject" | "content">>;
+  foreshadowSuggestions: ForeshadowSuggestion[];
   memoriesToCreate: Array<Pick<MemoryEntry, "category" | "subject" | "content">>;
   foreshadowsToResolve: string[];
 }
@@ -180,6 +258,43 @@ export interface MemoryEntry {
   createdAt: string;
 }
 
+export type ReviewDimension = "setting" | "character" | "timeline" | "foreshadow" | "pacing" | "repetition" | "hook";
+export type ReviewIssueSeverity = "info" | "warning" | "blocking";
+
+export interface ReviewIssue {
+  dimension: ReviewDimension;
+  severity: ReviewIssueSeverity;
+  title: string;
+  detail: string;
+  suggestion: string;
+}
+
+export interface ForeshadowSuggestion {
+  foreshadowId: EntityId | null;
+  title: string;
+  action: "resolve" | "reinforce";
+  reason: string;
+}
+
+export interface ReviewReport {
+  summary: string;
+  issues: ReviewIssue[];
+  foreshadowSuggestions: ForeshadowSuggestion[];
+}
+
+export interface MemorySuggestion {
+  id: EntityId;
+  projectId: EntityId;
+  chapterId: EntityId | null;
+  category: MemoryEntry["category"];
+  subject: string;
+  content: string;
+  status: "pending" | "accepted" | "rejected";
+  source: "finalize" | "manual";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type AgentStepName = "planner" | "writer" | "reviewer" | "archivist";
 export type AgentRunStatus = "running" | "succeeded" | "failed";
 
@@ -205,6 +320,43 @@ export interface AgentRun {
   updatedAt: string;
 }
 
+export interface ProjectPackage {
+  format: "znovel.project-package";
+  version: 1;
+  exportedAt: string;
+  project: Project;
+  volumes: Volume[];
+  chapters: Chapter[];
+  storyBible: StoryBible | null;
+  generationConfigs: GenerationConfig[];
+  knowledgeDocuments: KnowledgeDocument[];
+  knowledgeChunks: KnowledgeChunk[];
+  chapterKnowledgeReferences: ChapterKnowledgeReference[];
+  conversationMessages: ConversationMessage[];
+  conversationToolRuns: ConversationToolRun[];
+  characters: CharacterProfile[];
+  worldItems: WorldItem[];
+  outlines: OutlineItem[];
+  foreshadows: Foreshadow[];
+  memories: MemoryEntry[];
+  memorySuggestions: MemorySuggestion[];
+  agentRuns: AgentRun[];
+  generationStepRuns: GenerationStepRun[];
+}
+
+export interface ProjectImportResult {
+  project: Project;
+  chapterCount: number;
+  knowledgeDocumentCount: number;
+  memoryCount: number;
+}
+
+export interface PlainTextChapterImportResult {
+  projectId: EntityId;
+  chapters: Chapter[];
+  createdCount: number;
+}
+
 export interface OpenAICompatibleConfig {
   baseURL: string;
   model: string;
@@ -221,6 +373,7 @@ export interface ChapterPipelineInput {
   outlines: OutlineItem[];
   foreshadows: Foreshadow[];
   memories: MemoryEntry[];
+  knowledgeChunks?: KnowledgeSearchResult[];
 }
 
 export interface ChapterPipelineResult {

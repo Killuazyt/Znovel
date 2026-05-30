@@ -4,7 +4,12 @@ const api = {
   projects: {
     list: () => ipcRenderer.invoke("projects:list"),
     create: (input) => ipcRenderer.invoke("projects:create", input),
-    update: (projectId, input) => ipcRenderer.invoke("projects:update", projectId, input)
+    update: (projectId, input) => ipcRenderer.invoke("projects:update", projectId, input),
+    exportBook: (projectId, format) => ipcRenderer.invoke("projects:exportBook", projectId, format),
+    exportPackage: (projectId) => ipcRenderer.invoke("projects:exportPackage", projectId),
+    importPackage: () => ipcRenderer.invoke("projects:importPackage"),
+    importTextChapters: (projectId) => ipcRenderer.invoke("projects:importTextChapters", projectId),
+    backupToDirectory: (projectId) => ipcRenderer.invoke("projects:backupToDirectory", projectId)
   },
   chapters: {
     list: (projectId) => ipcRenderer.invoke("chapters:list", projectId),
@@ -26,9 +31,19 @@ const api = {
     create: (input) => ipcRenderer.invoke("knowledgeDocuments:create", input),
     update: (documentId, input) => ipcRenderer.invoke("knowledgeDocuments:update", documentId, input)
   },
+  knowledge: {
+    importFile: (projectId) => ipcRenderer.invoke("knowledge:importFile", projectId),
+    search: (projectId, query, limit) => ipcRenderer.invoke("knowledge:search", projectId, query, limit),
+    listChunks: (documentId) => ipcRenderer.invoke("knowledge:listChunks", documentId),
+    delete: (documentId) => ipcRenderer.invoke("knowledge:delete", documentId),
+    listChapterReferences: (chapterId) => ipcRenderer.invoke("knowledge:listChapterReferences", chapterId)
+  },
   conversation: {
     list: (projectId) => ipcRenderer.invoke("conversation:list", projectId),
-    create: (input) => ipcRenderer.invoke("conversation:create", input)
+    create: (input) => ipcRenderer.invoke("conversation:create", input),
+    listToolRuns: (projectId) => ipcRenderer.invoke("conversation:listToolRuns", projectId),
+    previewAction: (input) => ipcRenderer.invoke("conversation:previewAction", input),
+    confirmAction: (input) => ipcRenderer.invoke("conversation:confirmAction", input)
   },
   characters: {
     list: (projectId) => ipcRenderer.invoke("characters:list", projectId),
@@ -53,6 +68,11 @@ const api = {
   },
   memories: {
     list: (projectId) => ipcRenderer.invoke("memories:list", projectId)
+  },
+  memorySuggestions: {
+    list: (projectId) => ipcRenderer.invoke("memorySuggestions:list", projectId),
+    accept: (suggestionId) => ipcRenderer.invoke("memorySuggestions:accept", suggestionId),
+    reject: (suggestionId) => ipcRenderer.invoke("memorySuggestions:reject", suggestionId)
   },
   agent: {
     runChapterPipeline: (input) => ipcRenderer.invoke("agent:runChapterPipeline", input)

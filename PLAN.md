@@ -284,6 +284,25 @@ Znovel 的目标定位为“本地桌面优先的 AI 长篇小说创作工作台
 - 导出全书 Markdown。
 - 关闭 App 后重新打开，所有数据仍存在。
 
+## Phase 6 Completion Note
+
+- Status: implemented as a controlled review and memory-governance pass.
+- Finalize now stores structured seven-dimension review data on the chapter and creates pending memory suggestions instead of writing long-term memories directly.
+- Users can accept or reject memory suggestions; only accepted suggestions create `MemoryEntry` records.
+- Foreshadow recommendations are shown as confirmable resolve/reinforce actions instead of being applied automatically.
+- Verification completed for this pass: `pnpm.cmd typecheck`, `pnpm.cmd test`, and `pnpm.cmd build`.
+
+## Phase 7 Completion Note
+
+- Status: implemented as local import, export, and backup tooling.
+- Added single-chapter Markdown export that uses accepted/draft/current chapter content instead of only the legacy markdown field.
+- Added full-book Markdown/TXT export in chapter order.
+- Added `.znovel` project package export/import. Import validates the package first, writes in a transaction, remaps IDs, and creates a new project rather than overwriting existing work.
+- Added plain text / Markdown manuscript import that splits by common Chinese and English chapter headings and appends chapters to the current project.
+- Added local backup directory export that writes `.znovel`, `.md`, and `.txt` files together.
+- Added a renderer Import/Export page plus a home-page `.znovel` import entry for empty-database recovery.
+- Verification completed for this pass: `pnpm.cmd typecheck`, `pnpm.cmd test`, and `pnpm.cmd build`.
+
 ## Assumptions
 
 - 项目继续走本地桌面优先，不引入 Web 后端、账号系统、多人协作。

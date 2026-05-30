@@ -3,7 +3,10 @@ import type {
   Chapter,
   ChapterPipelineResult,
   CharacterProfile,
+  ConversationDraftAction,
   ConversationMessage,
+  ConversationSendResult,
+  ConversationToolRun,
   Foreshadow,
   GenerationConfig,
   ArchitectureGenerationResult,
@@ -11,11 +14,17 @@ import type {
   DirectoryGenerationResult,
   FinalizeChapterResult,
   GenerationStepRun,
+  ChapterKnowledgeReference,
+  KnowledgeChunk,
   KnowledgeDocument,
+  KnowledgeSearchResult,
   MemoryEntry,
+  MemorySuggestion,
   OpenAICompatibleConfig,
   OutlineItem,
+  PlainTextChapterImportResult,
   Project,
+  ProjectImportResult,
   StoryBible,
   WorldItem
 } from "@znovel/shared";
@@ -35,7 +44,14 @@ const api = {
       projectId: string,
       input: Partial<Pick<Project, "title" | "premise" | "genre" | "targetChapters" | "targetWordsPerChapter" | "status">>
     ): Promise<Project> =>
-      ipcRenderer.invoke("projects:update", projectId, input)
+      ipcRenderer.invoke("projects:update", projectId, input),
+    exportBook: (projectId: string, format: "markdown" | "txt"): Promise<string | null> =>
+      ipcRenderer.invoke("projects:exportBook", projectId, format),
+    exportPackage: (projectId: string): Promise<string | null> => ipcRenderer.invoke("projects:exportPackage", projectId),
+    importPackage: (): Promise<ProjectImportResult | null> => ipcRenderer.invoke("projects:importPackage"),
+    importTextChapters: (projectId: string): Promise<PlainTextChapterImportResult | null> =>
+      ipcRenderer.invoke("projects:importTextChapters", projectId),
+    backupToDirectory: (projectId: string): Promise<string | null> => ipcRenderer.invoke("projects:backupToDirectory", projectId)
   },
   chapters: {
     list: (projectId: string): Promise<Chapter[]> => ipcRenderer.invoke("chapters:list", projectId),
@@ -86,6 +102,15 @@ const api = {
       input: Partial<Pick<KnowledgeDocument, "title" | "source" | "content" | "segmentStatus">>
     ): Promise<KnowledgeDocument> => ipcRenderer.invoke("knowledgeDocuments:update", documentId, input)
   },
+  knowledge: {
+    importFile: (projectId: string): Promise<KnowledgeDocument | null> => ipcRenderer.invoke("knowledge:importFile", projectId),
+    search: (projectId: string, query: string, limit?: number): Promise<KnowledgeSearchResult[]> =>
+      ipcRenderer.invoke("knowledge:search", projectId, query, limit),
+    listChunks: (documentId: string): Promise<KnowledgeChunk[]> => ipcRenderer.invoke("knowledge:listChunks", documentId),
+    delete: (documentId: string): Promise<void> => ipcRenderer.invoke("knowledge:delete", documentId),
+    listChapterReferences: (chapterId: string): Promise<ChapterKnowledgeReference[]> =>
+      ipcRenderer.invoke("knowledge:listChapterReferences", chapterId)
+  },
   conversation: {
     list: (projectId: string): Promise<ConversationMessage[]> => ipcRenderer.invoke("conversation:list", projectId),
     create: (input: {
@@ -94,6 +119,19 @@ const api = {
       content: string;
       toolName?: string | null;
     }): Promise<ConversationMessage> => ipcRenderer.invoke("conversation:create", input)
+    ,
+    listToolRuns: (projectId: string): Promise<ConversationToolRun[]> => ipcRenderer.invoke("conversation:listToolRuns", projectId),
+    previewAction: (input: {
+      projectId: string;
+      message: string;
+      useMock: boolean;
+      chapterId?: string | null;
+    }): Promise<ConversationSendResult> => ipcRenderer.invoke("conversation:previewAction", input),
+    confirmAction: (input: {
+      projectId: string;
+      action: ConversationDraftAction;
+      useMock: boolean;
+    }): Promise<{ run: ConversationToolRun; outputSummary: string }> => ipcRenderer.invoke("conversation:confirmAction", input)
   },
   characters: {
     list: (projectId: string): Promise<CharacterProfile[]> => ipcRenderer.invoke("characters:list", projectId),
@@ -127,6 +165,12 @@ const api = {
   },
   memories: {
     list: (projectId: string): Promise<MemoryEntry[]> => ipcRenderer.invoke("memories:list", projectId)
+  },
+  memorySuggestions: {
+    list: (projectId: string): Promise<MemorySuggestion[]> => ipcRenderer.invoke("memorySuggestions:list", projectId),
+    accept: (suggestionId: string): Promise<{ suggestion: MemorySuggestion; memory: MemoryEntry }> =>
+      ipcRenderer.invoke("memorySuggestions:accept", suggestionId),
+    reject: (suggestionId: string): Promise<MemorySuggestion> => ipcRenderer.invoke("memorySuggestions:reject", suggestionId)
   },
   agent: {
     runChapterPipeline: (input: { projectId: string; chapterId: string; useMock: boolean }): Promise<ChapterPipelineResult> =>

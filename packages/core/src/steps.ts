@@ -6,9 +6,13 @@ import type {
   DirectoryGenerationResult,
   FinalizeChapterResult,
   Foreshadow,
+  KnowledgeSearchResult,
   MemoryEntry,
   OutlineItem,
   Project,
+  ReviewDimension,
+  ReviewIssueSeverity,
+  ReviewReport,
   StoryBible,
   WorldItem
 } from "@znovel/shared";
@@ -25,6 +29,7 @@ interface StepContext {
   outlines?: OutlineItem[];
   foreshadows?: Foreshadow[];
   memories?: MemoryEntry[];
+  knowledgeChunks?: KnowledgeSearchResult[];
   userNote?: string;
 }
 
@@ -55,6 +60,10 @@ function baseContext(input: StepContext): string {
     listBlock("Outlines", input.outlines?.map((item) => `${item.title}: ${item.content}`)),
     listBlock("Open foreshadows", input.foreshadows?.filter((item) => item.status === "open").map((item) => `${item.title}: ${item.note}`)),
     listBlock("Memories", input.memories?.map((item) => `${item.category}/${item.subject}: ${item.content}`)),
+    listBlock(
+      "Knowledge references",
+      input.knowledgeChunks?.map((item) => `${item.documentTitle}${item.documentSource ? ` (${item.documentSource})` : ""}: ${item.chunk.content.slice(0, 500)}`)
+    ),
     input.userNote ? `User note: ${input.userNote}` : ""
   ]
     .filter(Boolean)
@@ -84,6 +93,49 @@ function ensureTitle(markdown: string, title: string): string {
     return trimmed;
   }
   return `# ${title}\n\n${trimmed}`;
+}
+
+const reviewDimensions: ReviewDimension[] = ["setting", "character", "timeline", "foreshadow", "pacing", "repetition", "hook"];
+const reviewSeverities: ReviewIssueSeverity[] = ["info", "warning", "blocking"];
+const memoryCategories: MemoryEntry["category"][] = ["summary", "character_state", "world_rule", "foreshadow", "style", "note"];
+
+function asReviewDimension(value: unknown): ReviewDimension {
+  return reviewDimensions.includes(value as ReviewDimension) ? (value as ReviewDimension) : "setting";
+}
+
+function asReviewSeverity(value: unknown): ReviewIssueSeverity {
+  return reviewSeverities.includes(value as ReviewIssueSeverity) ? (value as ReviewIssueSeverity) : "info";
+}
+
+function asMemoryCategory(value: unknown): MemoryEntry["category"] {
+  return memoryCategories.includes(value as MemoryEntry["category"]) ? (value as MemoryEntry["category"]) : "note";
+}
+
+function asReviewReport(value: unknown, summary: string): ReviewReport {
+  const report = (value && typeof value === "object" ? value : {}) as any;
+  const issues = asArray(report.issues)
+    .map((item: any) => ({
+      dimension: asReviewDimension(item?.dimension),
+      severity: asReviewSeverity(item?.severity),
+      title: asString(item?.title),
+      detail: asString(item?.detail),
+      suggestion: asString(item?.suggestion)
+    }))
+    .filter((item) => item.title || item.detail || item.suggestion);
+  const foreshadowSuggestions = asArray(report.foreshadowSuggestions)
+    .map((item: any) => ({
+      foreshadowId: typeof item?.foreshadowId === "string" && item.foreshadowId ? item.foreshadowId : null,
+      title: asString(item?.title),
+      action: item?.action === "resolve" ? "resolve" as const : "reinforce" as const,
+      reason: asString(item?.reason)
+    }))
+    .filter((item) => item.title || item.foreshadowId);
+
+  return {
+    summary: asString(report.summary, summary),
+    issues,
+    foreshadowSuggestions
+  };
 }
 
 export async function generateArchitecture(input: { project: Project; userNote?: string }, client: LLMClient): Promise<ArchitectureGenerationResult> {
@@ -177,6 +229,7 @@ export async function generateChapterDraft(
         "Write the selected chapter draft for Znovel.",
         "Return compact JSON only with keys: draftMarkdown, reviewNotes, summary.",
         "Do not summarize instead of writing scenes. Return Chinese Markdown in draftMarkdown.",
+        "Use Knowledge references only when relevant; do not copy them verbatim or force unrelated facts into the scene.",
         `Current chapter: ${input.chapter.title}`,
         listBlock(
           "Recent accepted chapters",
@@ -192,7 +245,8 @@ export async function generateChapterDraft(
     chapterId: input.chapter.id,
     draftMarkdown: ensureTitle(asString(parsed.draftMarkdown), input.chapter.title),
     reviewNotes: asString(parsed.reviewNotes),
-    summary: asString(parsed.summary)
+    summary: asString(parsed.summary),
+    knowledgeReferences: input.knowledgeChunks ?? []
   };
 }
 
@@ -207,8 +261,11 @@ export async function finalizeChapterMemory(
       role: "user",
       content: [
         "Finalize the chapter and extract durable project memory for Znovel.",
-        "Return compact JSON only with keys: acceptedMarkdown, summary, reviewNotes, memoriesToCreate, foreshadowsToResolve.",
-        "memoriesToCreate must contain category, subject, content.",
+        "Return compact JSON only with keys: acceptedMarkdown, summary, reviewNotes, reviewReport, memorySuggestions, foreshadowSuggestions.",
+        "reviewReport.issues must use dimensions: setting, character, timeline, foreshadow, pacing, repetition, hook.",
+        "Include checks for character-known-information conflict, unresolved foreshadow, and world-rule conflict when relevant.",
+        "memorySuggestions must contain category, subject, content. Valid categories: summary, character_state, world_rule, foreshadow, style, note.",
+        "foreshadowSuggestions must contain foreshadowId when known, title, action(resolve or reinforce), reason.",
         `Chapter draft:\n${draft}`,
         baseContext(input)
       ].join("\n\n")
@@ -221,13 +278,23 @@ export async function finalizeChapterMemory(
     acceptedMarkdown: ensureTitle(asString(parsed.acceptedMarkdown, draft), input.chapter.title),
     summary: asString(parsed.summary),
     reviewNotes: asString(parsed.reviewNotes),
-    memoriesToCreate: asArray(parsed.memoriesToCreate)
+    reviewReport: asReviewReport(parsed.reviewReport, asString(parsed.summary)),
+    memorySuggestions: asArray(parsed.memorySuggestions ?? parsed.memoriesToCreate)
       .map((item: any) => ({
-        category: asString(item?.category, "note") as MemoryEntry["category"],
+        category: asMemoryCategory(item?.category),
         subject: asString(item?.subject),
         content: asString(item?.content)
       }))
       .filter((item) => item.subject && item.content),
-    foreshadowsToResolve: asArray(parsed.foreshadowsToResolve).filter((item): item is string => typeof item === "string")
+    foreshadowSuggestions: asArray(parsed.foreshadowSuggestions ?? parsed.reviewReport?.foreshadowSuggestions)
+      .map((item: any) => ({
+        foreshadowId: typeof item?.foreshadowId === "string" && item.foreshadowId ? item.foreshadowId : null,
+        title: asString(item?.title),
+        action: item?.action === "resolve" ? "resolve" as const : "reinforce" as const,
+        reason: asString(item?.reason)
+      }))
+      .filter((item) => item.title || item.foreshadowId),
+    memoriesToCreate: [],
+    foreshadowsToResolve: []
   };
 }

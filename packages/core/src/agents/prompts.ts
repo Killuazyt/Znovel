@@ -20,7 +20,11 @@ export function buildContext(input: ChapterPipelineInput): string {
     listBlock("World items", input.worldItems.map((item) => `${item.category}/${item.name}: ${item.content}`)),
     listBlock("Outlines", input.outlines.map((outline) => `${outline.title}: ${outline.content}`)),
     listBlock("Open foreshadows", input.foreshadows.map((item) => `${item.title}: ${item.note}`)),
-    listBlock("Memories", input.memories.map((memory) => `${memory.category}/${memory.subject}: ${memory.content}`))
+    listBlock("Memories", input.memories.map((memory) => `${memory.category}/${memory.subject}: ${memory.content}`)),
+    listBlock(
+      "Knowledge references",
+      input.knowledgeChunks?.map((item) => `${item.documentTitle}${item.documentSource ? ` (${item.documentSource})` : ""}: ${item.chunk.content.slice(0, 500)}`) ?? []
+    )
   ].join("\n\n");
 }
 

@@ -155,6 +155,40 @@ describe("ZnovelRepository", () => {
     expect(repo.listGenerationStepRuns(project.id).some((item) => item.id === run.id)).toBe(true);
   });
 
+  it("keeps finalize memory suggestions pending until the user accepts or rejects them", () => {
+    const db = openZnovelDatabase();
+    const repo = new ZnovelRepository(db);
+
+    const project = repo.createProject({ title: "Memory Governance", premise: "Controlled memory writes." });
+    const chapter = repo.createChapter({ projectId: project.id, title: "Opening" });
+    const suggestion = repo.createMemorySuggestion({
+      projectId: project.id,
+      chapterId: chapter.id,
+      category: "character_state",
+      subject: "主角已知信息",
+      content: "主角只凭直觉认出旧城区坐标，尚不知道坐标来源。"
+    });
+    const rejected = repo.createMemorySuggestion({
+      projectId: project.id,
+      chapterId: chapter.id,
+      category: "world_rule",
+      subject: "离线旧物",
+      content: "旧城区旧物不受权限系统影响。"
+    });
+
+    expect(repo.listMemories(project.id)).toHaveLength(0);
+    expect(repo.listMemorySuggestions(project.id, "pending")).toHaveLength(2);
+
+    const accepted = repo.acceptMemorySuggestion(suggestion.id);
+    const declined = repo.rejectMemorySuggestion(rejected.id);
+
+    expect(accepted.suggestion.status).toBe("accepted");
+    expect(accepted.memory.subject).toBe("主角已知信息");
+    expect(declined.status).toBe("rejected");
+    expect(repo.listMemories(project.id)).toHaveLength(1);
+    expect(repo.listMemorySuggestions(project.id, "pending")).toHaveLength(0);
+  });
+
   it("updates visual workbench assets through form-backed repository methods", () => {
     const db = openZnovelDatabase();
     const repo = new ZnovelRepository(db);
@@ -182,5 +216,118 @@ describe("ZnovelRepository", () => {
     expect(updatedOutline.chapterId).toBe(chapter.id);
     expect(updatedForeshadow.status).toBe("resolved");
     expect(updatedForeshadow.note).toBe("new");
+  });
+
+  it("tracks conversation tool runs alongside conversation messages", () => {
+    const db = openZnovelDatabase();
+    const repo = new ZnovelRepository(db);
+
+    const project = repo.createProject({ title: "Conversation Project", premise: "Tool mediated edits." });
+    const message = repo.createConversationMessage({
+      projectId: project.id,
+      role: "user",
+      content: "帮我补三个反派角色"
+    });
+    const run = repo.createConversationToolRun({
+      projectId: project.id,
+      userMessageId: message.id,
+      toolName: "createCharacter",
+      status: "running",
+      riskLevel: "low",
+      inputSummary: "创建角色资料"
+    });
+    const updated = repo.updateConversationToolRun(run.id, {
+      status: "succeeded",
+      outputSummary: "已创建 3 个角色。",
+      error: null
+    });
+
+    expect(repo.listConversationMessages(project.id)[0]?.id).toBe(message.id);
+    expect(updated.status).toBe("succeeded");
+    expect(updated.outputSummary).toContain("3");
+    expect(repo.listConversationToolRuns(project.id)[0]?.id).toBe(run.id);
+  });
+
+  it("segments knowledge documents, searches with project isolation, refreshes chunks, and deletes cleanly", () => {
+    const db = openZnovelDatabase();
+    const repo = new ZnovelRepository(db);
+
+    const project = repo.createProject({ title: "Knowledge Project", premise: "Uses local FTS." });
+    const otherProject = repo.createProject({ title: "Other Project", premise: "Separate data." });
+    const document = repo.createKnowledgeDocument({
+      projectId: project.id,
+      title: "World Notes",
+      source: "manual.md",
+      content: "# Archive City\n\nThe archive city has seven gates.\n\nMemory keys unlock restricted districts."
+    });
+    repo.createKnowledgeDocument({
+      projectId: otherProject.id,
+      title: "Other Notes",
+      source: "other.md",
+      content: "The archive city has a forbidden moon."
+    });
+
+    const chunks = repo.listKnowledgeChunks(document.id);
+    const search = repo.searchKnowledge(project.id, "seven gates", 5);
+    const otherSearch = repo.searchKnowledge(otherProject.id, "seven gates", 5);
+
+    expect(document.segmentStatus).toBe("segmented");
+    expect(chunks.length).toBeGreaterThan(0);
+    expect(search[0]?.documentTitle).toBe("World Notes");
+    expect(otherSearch).toHaveLength(0);
+
+    repo.updateKnowledgeDocument(document.id, {
+      content: "Only the glass harbor remains searchable."
+    });
+    expect(repo.searchKnowledge(project.id, "seven gates", 5)).toHaveLength(0);
+    expect(repo.searchKnowledge(project.id, "glass harbor", 5)[0]?.chunk.content).toContain("glass harbor");
+
+    repo.deleteKnowledgeDocument(document.id);
+    expect(repo.listKnowledgeChunks(document.id)).toHaveLength(0);
+    expect(repo.searchKnowledge(project.id, "glass harbor", 5)).toHaveLength(0);
+  });
+
+  it("exports and imports a .znovel project package without overwriting existing ids", () => {
+    const db = openZnovelDatabase();
+    const repo = new ZnovelRepository(db);
+
+    const project = repo.createProject({ title: "Portable Project", premise: "Move between machines." });
+    const chapter = repo.createChapter({ projectId: project.id, title: "Opening" });
+    repo.updateChapter(chapter.id, {
+      markdown: "# Opening\n\nThe archive wakes.",
+      draftMarkdown: "# Opening\n\nThe archive wakes.",
+      status: "draft"
+    });
+    repo.updateStoryBible(project.id, { coreSeed: "A movable local project." });
+    repo.createKnowledgeDocument({ projectId: project.id, title: "Rules", source: "rules.md", content: "Only named keys open the archive." });
+    repo.createMemory({ projectId: project.id, chapterId: chapter.id, category: "summary", subject: "Opening", content: "The archive wakes." });
+
+    const exported = repo.exportProjectPackage(project.id);
+    const imported = repo.importProjectPackage(exported);
+
+    expect(imported.project.id).not.toBe(project.id);
+    expect(imported.chapterCount).toBe(1);
+    expect(imported.knowledgeDocumentCount).toBe(1);
+    expect(imported.memoryCount).toBe(1);
+    expect(repo.listProjects()).toHaveLength(2);
+    expect(repo.listChapters(imported.project.id)[0]?.title).toBe("Opening");
+    expect(repo.searchKnowledge(imported.project.id, "named keys", 5)[0]?.documentTitle).toBe("Rules");
+    expect(repo.listMemories(imported.project.id)[0]?.subject).toBe("Opening");
+  });
+
+  it("imports plain text chapters by splitting chapter headings", () => {
+    const db = openZnovelDatabase();
+    const repo = new ZnovelRepository(db);
+    const project = repo.createProject({ title: "Text Import", premise: "Append text chapters." });
+
+    const result = repo.importPlainTextChapters({
+      projectId: project.id,
+      sourceTitle: "manuscript",
+      content: "第 1 章 星门\n\n她醒来。\n\n第 2 章 旧城\n\n门再次打开。"
+    });
+
+    expect(result.createdCount).toBe(2);
+    expect(repo.listChapters(project.id).map((chapter) => chapter.title)).toEqual(["第 1 章 星门", "第 2 章 旧城"]);
+    expect(repo.listChapters(project.id)[1]?.draftMarkdown).toContain("门再次打开");
   });
 });

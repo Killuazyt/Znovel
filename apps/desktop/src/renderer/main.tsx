@@ -5,16 +5,24 @@ import type {
   Chapter,
   ChapterPipelineResult,
   CharacterProfile,
+  ConversationDraftAction,
   ConversationMessage,
+  ConversationToolRun,
   Foreshadow,
   GenerationConfig,
   GenerationStepKind,
   GenerationStepRun,
+  ChapterKnowledgeReference,
+  KnowledgeChunk,
   KnowledgeDocument,
+  KnowledgeSearchResult,
   MemoryEntry,
+  MemorySuggestion,
   OpenAICompatibleConfig,
   OutlineItem,
   Project,
+  ReviewDimension,
+  ReviewReport,
   StoryBible,
   WorldItem
 } from "@znovel/shared";
@@ -22,7 +30,7 @@ import type { ZnovelApi } from "./api-types.js";
 import { createBrowserPreviewApi } from "./browser-preview-api.js";
 import "./styles.css";
 
-type AppView = "home" | "dashboard" | "chapters" | "assets" | "outline" | "foreshadows" | "modelSettings";
+type AppView = "home" | "dashboard" | "chapters" | "assets" | "outline" | "foreshadows" | "transfer" | "modelSettings";
 type AssetTab = "characters" | "world" | "knowledge";
 
 interface ModelProviderPreset {
@@ -83,6 +91,37 @@ function chapterText(chapter: Chapter): string {
   return chapter.acceptedMarkdown || chapter.draftMarkdown || chapter.markdown;
 }
 
+const reviewDimensionLabels: Record<ReviewDimension, string> = {
+  setting: "设定一致性",
+  character: "人物动机",
+  timeline: "时间线",
+  foreshadow: "伏笔",
+  pacing: "节奏",
+  repetition: "重复表达",
+  hook: "读者钩子"
+};
+
+const memoryCategoryLabels: Record<MemoryEntry["category"], string> = {
+  summary: "章节摘要",
+  character_state: "角色状态",
+  world_rule: "世界规则",
+  foreshadow: "伏笔",
+  style: "风格",
+  note: "作者备注"
+};
+
+function parseReviewReport(value: string): ReviewReport | null {
+  try {
+    const parsed = JSON.parse(value) as ReviewReport;
+    if (parsed && Array.isArray(parsed.issues)) {
+      return { summary: parsed.summary ?? "", issues: parsed.issues, foreshadowSuggestions: parsed.foreshadowSuggestions ?? [] };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 window.addEventListener("error", (event) => showBootError(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => showBootError(event.reason));
 
@@ -97,11 +136,15 @@ function App(): React.ReactElement {
   const [outlines, setOutlines] = useState<OutlineItem[]>([]);
   const [foreshadows, setForeshadows] = useState<Foreshadow[]>([]);
   const [memories, setMemories] = useState<MemoryEntry[]>([]);
+  const [memorySuggestions, setMemorySuggestions] = useState<MemorySuggestion[]>([]);
   const [storyBible, setStoryBible] = useState<StoryBible | null>(null);
   const [generationConfigs, setGenerationConfigs] = useState<GenerationConfig[]>([]);
   const [generationStepRuns, setGenerationStepRuns] = useState<GenerationStepRun[]>([]);
   const [knowledgeDocuments, setKnowledgeDocuments] = useState<KnowledgeDocument[]>([]);
+  const [chapterKnowledgeReferences, setChapterKnowledgeReferences] = useState<ChapterKnowledgeReference[]>([]);
   const [conversationMessages, setConversationMessages] = useState<ConversationMessage[]>([]);
+  const [conversationToolRuns, setConversationToolRuns] = useState<ConversationToolRun[]>([]);
+  const [pendingConversationAction, setPendingConversationAction] = useState<ConversationDraftAction | null>(null);
   const [modelConfig, setModelConfig] = useState<OpenAICompatibleConfig>({ baseURL: "https://api.openai.com/v1", model: "", apiKey: "", temperature: 0.7 });
   const [useMock, setUseMock] = useState(true);
   const [view, setView] = useState<AppView>("home");
@@ -140,11 +183,13 @@ function App(): React.ReactElement {
       nextOutlines,
       nextForeshadows,
       nextMemories,
+      nextMemorySuggestions,
       nextStoryBible,
       nextGenerationConfigs,
       nextGenerationStepRuns,
       nextKnowledgeDocuments,
-      nextConversationMessages
+      nextConversationMessages,
+      nextConversationToolRuns
     ] = await Promise.all([
       api.chapters.list(projectId),
       api.characters.list(projectId),
@@ -152,11 +197,13 @@ function App(): React.ReactElement {
       api.outlines.list(projectId),
       api.foreshadows.list(projectId),
       api.memories.list(projectId),
+      api.memorySuggestions.list(projectId),
       api.storyBible.get(projectId),
       api.generationConfigs.list(projectId),
       api.generationSteps.listRuns(projectId),
       api.knowledgeDocuments.list(projectId),
-      api.conversation.list(projectId)
+      api.conversation.list(projectId),
+      api.conversation.listToolRuns(projectId)
     ]);
 
     setChapters(nextChapters);
@@ -165,14 +212,18 @@ function App(): React.ReactElement {
     setOutlines(nextOutlines);
     setForeshadows(nextForeshadows);
     setMemories(nextMemories);
+    setMemorySuggestions(nextMemorySuggestions);
     setStoryBible(nextStoryBible);
     setGenerationConfigs(nextGenerationConfigs);
     setGenerationStepRuns(nextGenerationStepRuns);
     setKnowledgeDocuments(nextKnowledgeDocuments);
     setConversationMessages(nextConversationMessages);
-    if (!selectedChapterId || !nextChapters.some((chapter) => chapter.id === selectedChapterId)) {
-      setSelectedChapterId(nextChapters[0]?.id ?? "");
-    }
+    setConversationToolRuns(nextConversationToolRuns);
+    const nextSelectedChapterId = !selectedChapterId || !nextChapters.some((chapter) => chapter.id === selectedChapterId)
+      ? nextChapters[0]?.id ?? ""
+      : selectedChapterId;
+    setSelectedChapterId(nextSelectedChapterId);
+    setChapterKnowledgeReferences(nextSelectedChapterId ? await api.knowledge.listChapterReferences(nextSelectedChapterId) : []);
   }
 
   useEffect(() => {
@@ -186,6 +237,14 @@ function App(): React.ReactElement {
   useEffect(() => {
     if (selectedProjectId) void refreshProjectData(selectedProjectId);
   }, [selectedProjectId]);
+
+  useEffect(() => {
+    if (!selectedChapterId) {
+      setChapterKnowledgeReferences([]);
+      return;
+    }
+    void api.knowledge.listChapterReferences(selectedChapterId).then(setChapterKnowledgeReferences);
+  }, [selectedChapterId]);
 
   async function createProject(input: { title: string; premise: string; genre: string; targetChapters: number; targetWordsPerChapter: number }): Promise<void> {
     const project = await api.projects.create(input);
@@ -247,6 +306,45 @@ function App(): React.ReactElement {
     }
   }
 
+  async function acceptMemorySuggestion(suggestionId: string): Promise<void> {
+    if (!selectedProject) return;
+    await api.memorySuggestions.accept(suggestionId);
+    await refreshProjectData(selectedProject.id);
+    setStatus("记忆建议已写入");
+  }
+
+  async function rejectMemorySuggestion(suggestionId: string): Promise<void> {
+    if (!selectedProject) return;
+    await api.memorySuggestions.reject(suggestionId);
+    await refreshProjectData(selectedProject.id);
+    setStatus("记忆建议已拒绝");
+  }
+
+  async function confirmForeshadowSuggestion(suggestion: { foreshadowId: string | null; title: string; action: "resolve" | "reinforce"; reason: string }): Promise<void> {
+    if (!selectedProject) return;
+    const existing = suggestion.foreshadowId
+      ? foreshadows.find((item) => item.id === suggestion.foreshadowId)
+      : foreshadows.find((item) => item.title === suggestion.title);
+    if (existing) {
+      if (suggestion.action === "resolve") {
+        await api.foreshadows.updateStatus(existing.id, "resolved");
+      } else {
+        await api.foreshadows.update(existing.id, {
+          note: [existing.note, `强化建议：${suggestion.reason}`].filter(Boolean).join("\n")
+        });
+      }
+    } else {
+      await api.foreshadows.create({
+        projectId: selectedProject.id,
+        chapterId: selectedChapter?.id ?? null,
+        title: suggestion.title || "未命名伏笔",
+        note: suggestion.reason
+      });
+    }
+    await refreshProjectData(selectedProject.id);
+    setStatus(suggestion.action === "resolve" ? "伏笔已标记回收" : "伏笔建议已记录");
+  }
+
   async function runAgent(): Promise<void> {
     if (!selectedProject || !selectedChapter) return;
     setRunning(true);
@@ -270,6 +368,84 @@ function App(): React.ReactElement {
     if (filePath) setStatus(`已导出：${filePath}`);
   }
 
+  async function exportProjectBook(format: "markdown" | "txt"): Promise<void> {
+    if (!selectedProject) return;
+    const filePath = await api.projects.exportBook(selectedProject.id, format);
+    if (filePath) setStatus(`Exported: ${filePath}`);
+  }
+
+  async function exportProjectPackage(): Promise<void> {
+    if (!selectedProject) return;
+    const filePath = await api.projects.exportPackage(selectedProject.id);
+    if (filePath) setStatus(`Project package exported: ${filePath}`);
+  }
+
+  async function importProjectPackage(): Promise<void> {
+    try {
+      const result = await api.projects.importPackage();
+      if (!result) return;
+      await refreshProjects(result.project.id);
+      setSelectedProjectId(result.project.id);
+      setSelectedChapterId("");
+      setView("dashboard");
+      setStatus(`Imported project: ${result.project.title}`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function importTextChapters(): Promise<void> {
+    if (!selectedProject) return;
+    try {
+      const result = await api.projects.importTextChapters(selectedProject.id);
+      if (!result) return;
+      await refreshProjectData(selectedProject.id);
+      setSelectedChapterId(result.chapters[0]?.id ?? selectedChapterId);
+      setView("chapters");
+      setStatus(`Imported ${result.createdCount} chapters.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function backupProject(): Promise<void> {
+    if (!selectedProject) return;
+    const filePath = await api.projects.backupToDirectory(selectedProject.id);
+    if (filePath) setStatus(`Backup complete: ${filePath}`);
+  }
+
+  async function previewConversation(message: string): Promise<void> {
+    if (!selectedProject) return;
+    setStatus("对话管理器正在解析");
+    try {
+      const result = await api.conversation.previewAction({
+        projectId: selectedProject.id,
+        message,
+        useMock,
+        chapterId: selectedChapter?.id ?? null
+      });
+      setPendingConversationAction(result.action);
+      await refreshProjectData(selectedProject.id);
+      setStatus("请确认对话动作");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function confirmConversation(): Promise<void> {
+    if (!selectedProject || !pendingConversationAction) return;
+    setStatus("对话动作正在执行");
+    try {
+      await api.conversation.confirmAction({ projectId: selectedProject.id, action: pendingConversationAction, useMock });
+      setPendingConversationAction(null);
+      await refreshProjectData(selectedProject.id);
+      setStatus("对话动作已完成");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+      await refreshProjectData(selectedProject.id);
+    }
+  }
+
   if (view === "modelSettings") {
     return (
       <ModelSettingsPage
@@ -286,7 +462,7 @@ function App(): React.ReactElement {
   }
 
   if (view === "home" || !selectedProject) {
-    return <HomePage projects={projects} onCreateProject={createProject} onOpenProject={(projectId) => { setSelectedProjectId(projectId); setView("dashboard"); }} />;
+    return <HomePage projects={projects} onCreateProject={createProject} onImportProjectPackage={importProjectPackage} onOpenProject={(projectId) => { setSelectedProjectId(projectId); setView("dashboard"); }} />;
   }
 
   return (
@@ -336,9 +512,11 @@ function App(): React.ReactElement {
             agentResult={agentResult}
             chapter={selectedChapter}
             chapters={chapters}
+            chapterKnowledgeReferences={chapterKnowledgeReferences}
             characters={characters}
             foreshadows={foreshadows}
             memories={memories}
+            memorySuggestions={memorySuggestions}
             outlines={outlines}
             running={running}
             runningStep={runningStep}
@@ -348,6 +526,9 @@ function App(): React.ReactElement {
             onRunAgent={runAgent}
             onRunStep={runGenerationStep}
             onSaveChapter={saveChapter}
+            onAcceptMemorySuggestion={acceptMemorySuggestion}
+            onRejectMemorySuggestion={rejectMemorySuggestion}
+            onConfirmForeshadowSuggestion={confirmForeshadowSuggestion}
           />
         ) : null}
 
@@ -370,13 +551,34 @@ function App(): React.ReactElement {
         {view === "foreshadows" ? (
           <ForeshadowPage api={api} chapters={chapters} foreshadows={foreshadows} projectId={selectedProject.id} onRefresh={() => refreshProjectData(selectedProject.id)} onSetStatus={setStatus} />
         ) : null}
+
+        {view === "transfer" ? (
+          <TransferPage
+            chapters={chapters}
+            knowledgeDocuments={knowledgeDocuments}
+            memories={memories}
+            project={selectedProject}
+            projectWordCount={projectWordCount}
+            onBackupProject={backupProject}
+            onExportBook={exportProjectBook}
+            onExportPackage={exportProjectPackage}
+            onImportPackage={importProjectPackage}
+            onImportTextChapters={importTextChapters}
+          />
+        ) : null}
       </section>
 
       <Inspector
+        conversationToolRuns={conversationToolRuns}
         conversationMessages={conversationMessages}
         memories={memories}
+        pendingAction={pendingConversationAction}
         project={selectedProject}
         storyBible={storyBible}
+        useMock={useMock}
+        onCancelConversationAction={() => setPendingConversationAction(null)}
+        onConfirmConversationAction={confirmConversation}
+        onPreviewConversationAction={previewConversation}
         onSaveProject={updateProject}
         onSaveStoryBible={saveStoryBible}
       />
@@ -387,10 +589,12 @@ function App(): React.ReactElement {
 function HomePage({
   projects,
   onCreateProject,
+  onImportProjectPackage,
   onOpenProject
 }: {
   projects: Project[];
   onCreateProject: (input: { title: string; premise: string; genre: string; targetChapters: number; targetWordsPerChapter: number }) => Promise<void>;
+  onImportProjectPackage: () => Promise<void>;
   onOpenProject: (projectId: string) => void;
 }): React.ReactElement {
   const [draft, setDraft] = useState({ title: "", premise: "", genre: "玄幻", targetChapters: 20, targetWordsPerChapter: 3000 });
@@ -402,6 +606,7 @@ function HomePage({
           <h1>Znovel</h1>
           <p>本地优先的 AI 长篇小说创作工作台</p>
         </div>
+        <button className="ghost-button" onClick={() => void onImportProjectPackage()}>Import .znovel</button>
       </header>
       <section className="home-grid">
         <form
@@ -462,6 +667,7 @@ function Sidebar({
     { view: "assets", label: "创作资料" },
     { view: "outline", label: "大纲" },
     { view: "foreshadows", label: "伏笔" }
+    , { view: "transfer", label: "Import/Export" }
   ];
 
   return (
@@ -606,9 +812,11 @@ function DashboardPage({
 function ChapterPage({
   agentResult,
   chapter,
+  chapterKnowledgeReferences,
   characters,
   foreshadows,
   memories,
+  memorySuggestions,
   outlines,
   running,
   runningStep,
@@ -617,14 +825,19 @@ function ChapterPage({
   onExport,
   onRunAgent,
   onRunStep,
-  onSaveChapter
+  onSaveChapter,
+  onAcceptMemorySuggestion,
+  onRejectMemorySuggestion,
+  onConfirmForeshadowSuggestion
 }: {
   agentResult: ChapterPipelineResult | null;
   chapter: Chapter | null;
   chapters: Chapter[];
+  chapterKnowledgeReferences: ChapterKnowledgeReference[];
   characters: CharacterProfile[];
   foreshadows: Foreshadow[];
   memories: MemoryEntry[];
+  memorySuggestions: MemorySuggestion[];
   outlines: OutlineItem[];
   running: boolean;
   runningStep: GenerationStepKind | null;
@@ -634,6 +847,9 @@ function ChapterPage({
   onRunAgent: () => Promise<void>;
   onRunStep: (step: GenerationStepKind) => Promise<void>;
   onSaveChapter: (input: Partial<Pick<Chapter, "title" | "draftMarkdown" | "reviewNotes" | "summary" | "status" | "generationStatus">>) => Promise<void>;
+  onAcceptMemorySuggestion: (suggestionId: string) => Promise<void>;
+  onRejectMemorySuggestion: (suggestionId: string) => Promise<void>;
+  onConfirmForeshadowSuggestion: (suggestion: { foreshadowId: string | null; title: string; action: "resolve" | "reinforce"; reason: string }) => Promise<void>;
 }): React.ReactElement {
   const [draft, setDraft] = useState("");
   const [title, setTitle] = useState("");
@@ -646,6 +862,9 @@ function ChapterPage({
     setReviewNotes(chapter?.reviewNotes ?? "");
     setSummary(chapter?.summary ?? "");
   }, [chapter?.id]);
+
+  const reviewReport = useMemo(() => parseReviewReport(reviewNotes), [reviewNotes]);
+  const chapterMemorySuggestions = memorySuggestions.filter((item) => item.chapterId === chapter?.id && item.status === "pending");
 
   if (!chapter) {
     return <div className="empty-state">先在左侧创建一个章节。</div>;
@@ -680,8 +899,28 @@ function ChapterPage({
 
         <section className="panel">
           <h2>审稿与摘要</h2>
-          <label>审稿意见<textarea value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} onBlur={() => void onSaveChapter({ reviewNotes })} /></label>
+          {reviewReport ? (
+            <ReviewReportView report={reviewReport} onConfirmForeshadowSuggestion={onConfirmForeshadowSuggestion} />
+          ) : (
+            <label>审稿意见<textarea value={reviewNotes} onChange={(event) => setReviewNotes(event.target.value)} onBlur={() => void onSaveChapter({ reviewNotes })} /></label>
+          )}
           <label>章节摘要<textarea value={summary} onChange={(event) => setSummary(event.target.value)} onBlur={() => void onSaveChapter({ summary })} /></label>
+        </section>
+
+        <section className="panel context-list">
+          <h2>建议写入记忆</h2>
+          {chapterMemorySuggestions.length === 0 ? <small>暂无待确认记忆建议</small> : null}
+          {chapterMemorySuggestions.map((suggestion) => (
+            <article className="memory-suggestion" key={suggestion.id}>
+              <strong>{suggestion.subject}</strong>
+              <small>{memoryCategoryLabels[suggestion.category]}</small>
+              <p>{suggestion.content}</p>
+              <div className="tool-row">
+                <button onClick={() => void onAcceptMemorySuggestion(suggestion.id)}>接受</button>
+                <button className="ghost-button" onClick={() => void onRejectMemorySuggestion(suggestion.id)}>拒绝</button>
+              </div>
+            </article>
+          ))}
         </section>
 
         <section className="panel context-list">
@@ -694,8 +933,91 @@ function ChapterPage({
           <small>记忆：{memories.length}</small>
         </section>
 
+        <section className="panel context-list">
+          <h2>本章知识引用</h2>
+          {chapterKnowledgeReferences.length === 0 ? <small>暂无引用片段</small> : null}
+          {chapterKnowledgeReferences.slice(0, 5).map((reference) => (
+            <article className="knowledge-reference" key={reference.id}>
+              <strong>{reference.documentTitle}</strong>
+              <small>{reference.documentSource || "手动资料"}</small>
+              <p>{reference.snippet}</p>
+            </article>
+          ))}
+        </section>
+
         <AgentSteps steps={agentResult?.steps ?? []} />
       </aside>
+    </div>
+  );
+}
+
+function TransferPage({
+  chapters,
+  knowledgeDocuments,
+  memories,
+  project,
+  projectWordCount,
+  onBackupProject,
+  onExportBook,
+  onExportPackage,
+  onImportPackage,
+  onImportTextChapters
+}: {
+  chapters: Chapter[];
+  knowledgeDocuments: KnowledgeDocument[];
+  memories: MemoryEntry[];
+  project: Project;
+  projectWordCount: number;
+  onBackupProject: () => Promise<void>;
+  onExportBook: (format: "markdown" | "txt") => Promise<void>;
+  onExportPackage: () => Promise<void>;
+  onImportPackage: () => Promise<void>;
+  onImportTextChapters: () => Promise<void>;
+}): React.ReactElement {
+  return (
+    <div className="page-grid transfer-page">
+      <section className="metric-grid">
+        <Metric label="Chapters" value={`${chapters.length}`} detail={`${projectWordCount} words estimated`} />
+        <Metric label="Knowledge" value={`${knowledgeDocuments.length}`} detail="documents included in package" />
+        <Metric label="Memory" value={`${memories.length}`} detail="accepted memory records" />
+        <Metric label="Package" value=".znovel" detail="portable project backup" />
+      </section>
+
+      <section className="panel transfer-actions">
+        <div className="section-title"><h2>Export</h2><span>{project.title}</span></div>
+        <div className="transfer-grid">
+          <button onClick={() => void onExportBook("markdown")}>
+            <strong>Full book Markdown</strong>
+            <small>Exports chapters in their current order.</small>
+          </button>
+          <button onClick={() => void onExportBook("txt")}>
+            <strong>Full book TXT</strong>
+            <small>Plain text handoff for external editors.</small>
+          </button>
+          <button onClick={() => void onExportPackage()}>
+            <strong>Project package</strong>
+            <small>Creates a .znovel package with project data and knowledge content.</small>
+          </button>
+          <button onClick={() => void onBackupProject()}>
+            <strong>Local backup folder</strong>
+            <small>Writes .znovel, Markdown, and TXT copies to a directory.</small>
+          </button>
+        </div>
+      </section>
+
+      <section className="panel transfer-actions">
+        <div className="section-title"><h2>Import</h2><span>Import writes only after validation.</span></div>
+        <div className="transfer-grid">
+          <button className="ghost-button" onClick={() => void onImportPackage()}>
+            <strong>Import .znovel</strong>
+            <small>Creates a new project without overwriting the current one.</small>
+          </button>
+          <button className="ghost-button" onClick={() => void onImportTextChapters()}>
+            <strong>Import text chapters</strong>
+            <small>Splits .txt or .md by chapter headings and appends chapters here.</small>
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -759,7 +1081,7 @@ function AssetsPage({
     >
       {tab === "characters" && selectedCharacter ? <CharacterForm api={api} item={selectedCharacter} onRefresh={onRefresh} onSetStatus={onSetStatus} /> : null}
       {tab === "world" && selectedWorldItem ? <WorldItemForm api={api} item={selectedWorldItem} onRefresh={onRefresh} onSetStatus={onSetStatus} /> : null}
-      {tab === "knowledge" && selectedDocument ? <KnowledgeForm api={api} item={selectedDocument} onRefresh={onRefresh} onSetStatus={onSetStatus} /> : null}
+      {tab === "knowledge" && selectedDocument ? <KnowledgeWorkbench api={api} item={selectedDocument} onRefresh={onRefresh} onSetStatus={onSetStatus} /> : null}
     </EntityManager>
   );
 }
@@ -877,6 +1199,50 @@ function KnowledgeForm({ api, item, onRefresh, onSetStatus }: { api: ZnovelApi; 
   </DetailForm>;
 }
 
+function KnowledgeWorkbench({ api, item, onRefresh, onSetStatus }: { api: ZnovelApi; item: KnowledgeDocument; onRefresh: () => Promise<void>; onSetStatus: (status: string) => void }): React.ReactElement {
+  const [draft, setDraft] = useState(item);
+  const [chunks, setChunks] = useState<KnowledgeChunk[]>([]);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<KnowledgeSearchResult[]>([]);
+
+  useEffect(() => {
+    setDraft(item);
+    setResults([]);
+    void api.knowledge.listChunks(item.id).then(setChunks);
+  }, [item.id]);
+
+  return <DetailForm title="知识文档详情" onSave={async () => { await api.knowledgeDocuments.update(item.id, draft); await onRefresh(); setChunks(await api.knowledge.listChunks(item.id)); onSetStatus("知识文档已保存"); }}>
+    <div className="tool-row">
+      <button type="button" onClick={async () => { const imported = await api.knowledge.importFile(item.projectId); await onRefresh(); if (imported) onSetStatus(`已导入：${imported.title}`); }}>导入 .txt/.md</button>
+      <button className="ghost-button" type="button" onClick={async () => { await api.knowledge.delete(item.id); await onRefresh(); onSetStatus("知识文档已删除"); }}>删除文档</button>
+    </div>
+    <label>标题<input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+    <label>来源<input value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })} /></label>
+    <label>内容<textarea value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} /></label>
+    <div className="knowledge-tools">
+      <label>搜索知识库<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <button type="button" onClick={async () => setResults(await api.knowledge.search(item.projectId, query, 5))}>搜索</button>
+      <small>分段状态：{draft.segmentStatus}，共 {chunks.length} 段</small>
+    </div>
+    <div className="knowledge-result-list">
+      {results.map((result) => (
+        <article className="knowledge-reference" key={result.chunk.id}>
+          <strong>{result.documentTitle}</strong>
+          <small>{result.documentSource || "手动资料"}</small>
+          <p>{result.snippet}</p>
+        </article>
+      ))}
+      {chunks.slice(0, 4).map((chunk) => (
+        <article className="knowledge-reference" key={chunk.id}>
+          <strong>分段 {chunk.position}</strong>
+          <small>约 {chunk.tokenEstimate} tokens</small>
+          <p>{chunk.content.slice(0, 180)}</p>
+        </article>
+      ))}
+    </div>
+  </DetailForm>;
+}
+
 function OutlineForm({ api, chapters, item, onRefresh, onSetStatus }: { api: ZnovelApi; chapters: Chapter[]; item: OutlineItem; onRefresh: () => Promise<void>; onSetStatus: (status: string) => void }): React.ReactElement {
   const [draft, setDraft] = useState(item);
   useEffect(() => setDraft(item), [item.id]);
@@ -902,9 +1268,36 @@ function DetailForm({ children, title, onSave }: { children: React.ReactNode; ti
   return <form className="panel detail-form" onSubmit={(event) => { event.preventDefault(); void onSave(); }}><div className="section-title"><h2>{title}</h2><button type="submit">保存</button></div>{children}</form>;
 }
 
-function Inspector({ conversationMessages, memories, project, storyBible, onSaveProject, onSaveStoryBible }: { conversationMessages: ConversationMessage[]; memories: MemoryEntry[]; project: Project; storyBible: StoryBible | null; onSaveProject: (input: Partial<Pick<Project, "title" | "premise" | "genre" | "targetChapters" | "targetWordsPerChapter" | "status">>) => Promise<void>; onSaveStoryBible: (input: Partial<Pick<StoryBible, "coreSeed" | "worldview" | "characterMotivations" | "trilogyStructure">>) => Promise<void>; }): React.ReactElement {
+function Inspector({
+  conversationMessages,
+  conversationToolRuns,
+  memories,
+  pendingAction,
+  project,
+  storyBible,
+  useMock,
+  onCancelConversationAction,
+  onConfirmConversationAction,
+  onPreviewConversationAction,
+  onSaveProject,
+  onSaveStoryBible
+}: {
+  conversationMessages: ConversationMessage[];
+  conversationToolRuns: ConversationToolRun[];
+  memories: MemoryEntry[];
+  pendingAction: ConversationDraftAction | null;
+  project: Project;
+  storyBible: StoryBible | null;
+  useMock: boolean;
+  onCancelConversationAction: () => void;
+  onConfirmConversationAction: () => Promise<void>;
+  onPreviewConversationAction: (message: string) => Promise<void>;
+  onSaveProject: (input: Partial<Pick<Project, "title" | "premise" | "genre" | "targetChapters" | "targetWordsPerChapter" | "status">>) => Promise<void>;
+  onSaveStoryBible: (input: Partial<Pick<StoryBible, "coreSeed" | "worldview" | "characterMotivations" | "trilogyStructure">>) => Promise<void>;
+}): React.ReactElement {
   const [projectDraft, setProjectDraft] = useState(project);
   const [bibleDraft, setBibleDraft] = useState<StoryBible | null>(storyBible);
+  const [conversationDraft, setConversationDraft] = useState("");
   useEffect(() => setProjectDraft(project), [project.id, project.updatedAt]);
   useEffect(() => setBibleDraft(storyBible), [storyBible?.id, storyBible?.updatedAt]);
 
@@ -942,6 +1335,44 @@ function Inspector({ conversationMessages, memories, project, storyBible, onSave
       <section className="panel compact-feed">
         <h2>对话记录</h2>
         {conversationMessages.slice(0, 4).map((message) => <article key={message.id}><strong>{message.role}</strong><p>{message.content}</p></article>)}
+      </section>
+      <section className="panel conversation-manager">
+        <div className="section-title"><h2>对话管理器</h2><small>{useMock ? "Mock" : "Live"}</small></div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const message = conversationDraft.trim();
+            if (!message) return;
+            setConversationDraft("");
+            void onPreviewConversationAction(message);
+          }}
+        >
+          <textarea
+            value={conversationDraft}
+            placeholder="例如：帮我补三个反派角色，或检查第 3 章和世界观有没有冲突"
+            onChange={(event) => setConversationDraft(event.target.value)}
+          />
+          <button type="submit">解析动作</button>
+        </form>
+        {pendingAction ? (
+          <article className={`pending-action risk-${pendingAction.riskLevel}`}>
+            <strong>将执行：{pendingAction.summary}</strong>
+            <small>{pendingAction.toolName} / {pendingAction.riskLevel} / {pendingAction.target}</small>
+            <div className="tool-row">
+              <button onClick={() => void onConfirmConversationAction()}>确认执行</button>
+              <button onClick={onCancelConversationAction}>取消</button>
+            </div>
+          </article>
+        ) : null}
+        <div className="compact-feed">
+          {conversationToolRuns.slice(0, 5).map((run) => (
+            <article key={run.id}>
+              <strong>{run.toolName}</strong>
+              <small>{run.status} / {run.riskLevel}</small>
+              <p>{run.error || run.outputSummary || run.inputSummary}</p>
+            </article>
+          ))}
+        </div>
       </section>
     </aside>
   );
@@ -1026,6 +1457,49 @@ function Metric({ detail, label, value }: { detail: string; label: string; value
 function AgentSteps({ steps }: { steps: AgentStepResult[] }): React.ReactElement {
   if (steps.length === 0) return <section className="panel"><h2>Agent 输出</h2><p className="muted">运行后会显示 Planner、Writer、Reviewer、Archivist 的结果。</p></section>;
   return <section className="panel agent-steps"><h2>Agent 输出</h2>{steps.map((step) => <details key={`${step.step}-${step.startedAt}`} open><summary>{step.title}</summary><pre>{step.output}</pre></details>)}</section>;
+}
+
+function ReviewReportView({
+  report,
+  onConfirmForeshadowSuggestion
+}: {
+  report: ReviewReport;
+  onConfirmForeshadowSuggestion: (suggestion: { foreshadowId: string | null; title: string; action: "resolve" | "reinforce"; reason: string }) => Promise<void>;
+}): React.ReactElement {
+  return (
+    <div className="review-report">
+      <p>{report.summary}</p>
+      {Object.entries(reviewDimensionLabels).map(([dimension, label]) => {
+        const issues = report.issues.filter((issue) => issue.dimension === dimension);
+        return (
+          <details key={dimension} open={issues.length > 0}>
+            <summary>{label} · {issues.length}</summary>
+            {issues.length === 0 ? <small>未发现明显问题</small> : null}
+            {issues.map((issue, index) => (
+              <article className={`review-issue severity-${issue.severity}`} key={`${dimension}-${index}`}>
+                <strong>{issue.title || label}</strong>
+                <small>{issue.severity}</small>
+                <p>{issue.detail}</p>
+                {issue.suggestion ? <p>{issue.suggestion}</p> : null}
+              </article>
+            ))}
+          </details>
+        );
+      })}
+      {report.foreshadowSuggestions.length > 0 ? (
+        <div className="foreshadow-suggestions">
+          <strong>伏笔建议</strong>
+          {report.foreshadowSuggestions.map((suggestion, index) => (
+            <article key={`${suggestion.foreshadowId ?? suggestion.title}-${index}`}>
+              <small>{suggestion.action === "resolve" ? "建议回收" : "建议强化"}</small>
+              <p>{suggestion.title}：{suggestion.reason}</p>
+              <button className="ghost-button" onClick={() => void onConfirmForeshadowSuggestion(suggestion)}>确认建议</button>
+            </article>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function chapterTitle(chapters: Chapter[], chapterId: string | null): string {

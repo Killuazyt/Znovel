@@ -2,7 +2,10 @@ import type {
   Chapter,
   ChapterPipelineResult,
   CharacterProfile,
+  ConversationDraftAction,
   ConversationMessage,
+  ConversationSendResult,
+  ConversationToolRun,
   Foreshadow,
   GenerationConfig,
   ArchitectureGenerationResult,
@@ -10,11 +13,17 @@ import type {
   DirectoryGenerationResult,
   FinalizeChapterResult,
   GenerationStepRun,
+  ChapterKnowledgeReference,
+  KnowledgeChunk,
   KnowledgeDocument,
+  KnowledgeSearchResult,
   MemoryEntry,
+  MemorySuggestion,
   OpenAICompatibleConfig,
   OutlineItem,
+  PlainTextChapterImportResult,
   Project,
+  ProjectImportResult,
   StoryBible,
   WorldItem
 } from "@znovel/shared";
@@ -34,6 +43,11 @@ export interface ZnovelApi {
       projectId: string,
       input: Partial<Pick<Project, "title" | "premise" | "genre" | "targetChapters" | "targetWordsPerChapter" | "status">>
     ) => Promise<Project>;
+    exportBook: (projectId: string, format: "markdown" | "txt") => Promise<string | null>;
+    exportPackage: (projectId: string) => Promise<string | null>;
+    importPackage: () => Promise<ProjectImportResult | null>;
+    importTextChapters: (projectId: string) => Promise<PlainTextChapterImportResult | null>;
+    backupToDirectory: (projectId: string) => Promise<string | null>;
   };
   chapters: {
     list: (projectId: string) => Promise<Chapter[]>;
@@ -83,6 +97,13 @@ export interface ZnovelApi {
       input: Partial<Pick<KnowledgeDocument, "title" | "source" | "content" | "segmentStatus">>
     ) => Promise<KnowledgeDocument>;
   };
+  knowledge: {
+    importFile: (projectId: string) => Promise<KnowledgeDocument | null>;
+    search: (projectId: string, query: string, limit?: number) => Promise<KnowledgeSearchResult[]>;
+    listChunks: (documentId: string) => Promise<KnowledgeChunk[]>;
+    delete: (documentId: string) => Promise<void>;
+    listChapterReferences: (chapterId: string) => Promise<ChapterKnowledgeReference[]>;
+  };
   conversation: {
     list: (projectId: string) => Promise<ConversationMessage[]>;
     create: (input: {
@@ -91,6 +112,18 @@ export interface ZnovelApi {
       content: string;
       toolName?: string | null;
     }) => Promise<ConversationMessage>;
+    listToolRuns: (projectId: string) => Promise<ConversationToolRun[]>;
+    previewAction: (input: {
+      projectId: string;
+      message: string;
+      useMock: boolean;
+      chapterId?: string | null;
+    }) => Promise<ConversationSendResult>;
+    confirmAction: (input: {
+      projectId: string;
+      action: ConversationDraftAction;
+      useMock: boolean;
+    }) => Promise<{ run: ConversationToolRun; outputSummary: string }>;
   };
   characters: {
     list: (projectId: string) => Promise<CharacterProfile[]>;
@@ -115,6 +148,11 @@ export interface ZnovelApi {
   };
   memories: {
     list: (projectId: string) => Promise<MemoryEntry[]>;
+  };
+  memorySuggestions: {
+    list: (projectId: string) => Promise<MemorySuggestion[]>;
+    accept: (suggestionId: string) => Promise<{ suggestion: MemorySuggestion; memory: MemoryEntry }>;
+    reject: (suggestionId: string) => Promise<MemorySuggestion>;
   };
   agent: {
     runChapterPipeline: (input: { projectId: string; chapterId: string; useMock: boolean }) => Promise<ChapterPipelineResult>;

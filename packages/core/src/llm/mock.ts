@@ -6,6 +6,16 @@ export class MockLLMClient implements LLMClient {
   async complete(messages: ChatMessage[]): Promise<string> {
     const text = messages.map((message) => message.content).join("\n");
 
+    if (text.includes("Znovel conversation intent parser")) {
+      return JSON.stringify({
+        toolName: "summarizeProjectState",
+        riskLevel: "low",
+        summary: "汇总当前项目状态",
+        target: "当前项目",
+        input: { instruction: "summarize current project" }
+      });
+    }
+
     if (text.includes("Znovel Step: architecture")) {
       return JSON.stringify({
         storyBible: {
@@ -72,11 +82,46 @@ export class MockLLMClient implements LLMClient {
         ].join("\n"),
         summary: "林澈在警报中醒来，身份记录消失，并发现自己与旧城区坐标有关。",
         reviewNotes: "定稿补入主角主动动作，使悬念从被动遭遇转为主动追查。",
-        memoriesToCreate: [
+        reviewReport: {
+          summary: "七维审稿完成：主线钩子成立，但需要持续追踪已知信息、伏笔和世界规则。",
+          issues: [
+            {
+              dimension: "character",
+              severity: "warning",
+              title: "角色已知信息冲突",
+              detail: "主角短暂识别旧城区坐标，但她当前失忆状态下不应自然理解坐标含义。",
+              suggestion: "保留坐标识别为直觉或身体反应，后续再解释来源。"
+            },
+            {
+              dimension: "foreshadow",
+              severity: "warning",
+              title: "伏笔未回收",
+              detail: "门外警告者身份尚未解释。",
+              suggestion: "下一章强化该声音和旧城区线索的关联。"
+            },
+            {
+              dimension: "setting",
+              severity: "warning",
+              title: "设定规则冲突",
+              detail: "身份记录被抹除后仍能保留随身坐标片，需要说明它为何不受权限系统影响。",
+              suggestion: "把金属片设为离线旧物或旧城区黑箱产物。"
+            },
+            { dimension: "timeline", severity: "info", title: "时间线清晰", detail: "醒来、发现身份异常、获得旧城区线索的顺序明确。", suggestion: "后续记录坐标片出现的精确时间。" },
+            { dimension: "pacing", severity: "info", title: "节奏有效", detail: "开场压力和结尾钩子形成推进。", suggestion: "中段可补一处更强的即时选择。" },
+            { dimension: "repetition", severity: "info", title: "重复表达较少", detail: "警报、身份、旧城区意象未明显重复。", suggestion: "避免后续反复使用冷冰冰的屏幕提示。" },
+            { dimension: "hook", severity: "info", title: "读者钩子成立", detail: "警告者和旧城区坐标都能推动读者继续阅读。", suggestion: "下一章优先兑现其中一个小答案。" }
+          ],
+          foreshadowSuggestions: [
+            { foreshadowId: null, title: "门外警告者", action: "reinforce", reason: "该伏笔尚未到回收时机，下一章应继续强化。" }
+          ]
+        },
+        memorySuggestions: [
           { category: "summary", subject: "自动定稿章节", content: "林澈醒来后发现身份被抹除，并获得旧城区线索。" },
           { category: "foreshadow", subject: "旧城区坐标", content: "主角随身藏有旧城区坐标，说明她醒来前已预料到事故。" }
         ],
-        foreshadowsToResolve: []
+        foreshadowSuggestions: [
+          { foreshadowId: null, title: "门外警告者", action: "reinforce", reason: "该伏笔尚未到回收时机，下一章应继续强化。" }
+        ]
       });
     }
 

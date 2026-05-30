@@ -70,6 +70,13 @@ app.whenReady().then(() => {
   ipcMain.handle("projects:update", (_event, projectId: string, input: Parameters<typeof service.repo.updateProject>[1]) =>
     service.repo.updateProject(projectId, input)
   );
+  ipcMain.handle("projects:exportBook", (_event, projectId: string, format: "markdown" | "txt") =>
+    service.exportProjectBook(projectId, format)
+  );
+  ipcMain.handle("projects:exportPackage", (_event, projectId: string) => service.exportProjectPackage(projectId));
+  ipcMain.handle("projects:importPackage", () => service.importProjectPackage());
+  ipcMain.handle("projects:importTextChapters", (_event, projectId: string) => service.importPlainTextChapters(projectId));
+  ipcMain.handle("projects:backupToDirectory", (_event, projectId: string) => service.backupProjectToDirectory(projectId));
 
   ipcMain.handle("chapters:list", (_event, projectId: string) => service.repo.listChapters(projectId));
   ipcMain.handle("chapters:create", (_event, input: { projectId: string; title?: string }) => service.repo.createChapter(input));
@@ -96,12 +103,29 @@ app.whenReady().then(() => {
   ipcMain.handle("knowledgeDocuments:update", (_event, documentId: string, input: Parameters<typeof service.repo.updateKnowledgeDocument>[1]) =>
     service.repo.updateKnowledgeDocument(documentId, input)
   );
+  ipcMain.handle("knowledge:importFile", (_event, projectId: string) => service.importKnowledgeFile(projectId));
+  ipcMain.handle("knowledge:search", (_event, projectId: string, query: string, limit?: number) =>
+    service.searchKnowledge(projectId, query, limit)
+  );
+  ipcMain.handle("knowledge:listChunks", (_event, documentId: string) => service.listKnowledgeChunks(documentId));
+  ipcMain.handle("knowledge:delete", (_event, documentId: string) => service.deleteKnowledgeDocument(documentId));
+  ipcMain.handle("knowledge:listChapterReferences", (_event, chapterId: string) => service.listChapterKnowledgeReferences(chapterId));
   ipcMain.handle("conversation:list", (_event, projectId: string) => service.repo.listConversationMessages(projectId));
   ipcMain.handle("conversation:create", (_event, input: Parameters<typeof service.repo.createConversationMessage>[0]) =>
     service.repo.createConversationMessage(input)
   );
+  ipcMain.handle("conversation:listToolRuns", (_event, projectId: string) => service.listConversationToolRuns(projectId));
+  ipcMain.handle("conversation:previewAction", (_event, input: Parameters<typeof service.previewConversationAction>[0]) =>
+    service.previewConversationAction(input)
+  );
+  ipcMain.handle("conversation:confirmAction", (_event, input: Parameters<typeof service.confirmConversationAction>[0]) =>
+    service.confirmConversationAction(input)
+  );
 
   ipcMain.handle("memories:list", (_event, projectId: string) => service.repo.listMemories(projectId));
+  ipcMain.handle("memorySuggestions:list", (_event, projectId: string) => service.listMemorySuggestions(projectId));
+  ipcMain.handle("memorySuggestions:accept", (_event, suggestionId: string) => service.acceptMemorySuggestion(suggestionId));
+  ipcMain.handle("memorySuggestions:reject", (_event, suggestionId: string) => service.rejectMemorySuggestion(suggestionId));
   ipcMain.handle("characters:list", (_event, projectId: string) => service.repo.listCharacters(projectId));
   ipcMain.handle("characters:create", (_event, input: { projectId: string; name: string; role?: string; description?: string }) =>
     service.repo.createCharacter(input)

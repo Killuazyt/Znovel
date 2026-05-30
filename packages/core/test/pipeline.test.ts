@@ -103,7 +103,24 @@ describe("phase two generation steps", () => {
         worldItems: [],
         outlines: [],
         foreshadows: [],
-        memories: []
+        memories: [],
+        knowledgeChunks: [
+          {
+            chunk: {
+              id: "k1",
+              projectId: project.id,
+              documentId: "d1",
+              position: 1,
+              content: "The archive city has seven gates.",
+              tokenEstimate: 12,
+              createdAt: now
+            },
+            documentTitle: "World Notes",
+            documentSource: "manual.md",
+            rank: 0,
+            snippet: "The archive city has seven gates."
+          }
+        ]
       },
       client
     );
@@ -125,8 +142,13 @@ describe("phase two generation steps", () => {
     expect(architecture.storyBible.coreSeed).toBeTruthy();
     expect(directory.chapters.length).toBeGreaterThan(0);
     expect(draft.draftMarkdown).toContain("#");
+    expect(draft.knowledgeReferences?.[0]?.documentTitle).toBe("World Notes");
     expect(chapter.acceptedMarkdown).toBe("");
     expect(finalized.acceptedMarkdown).toContain("#");
-    expect(finalized.memoriesToCreate.length).toBeGreaterThan(0);
+    expect(finalized.memorySuggestions.length).toBeGreaterThan(0);
+    expect(finalized.memoriesToCreate).toHaveLength(0);
+    expect(finalized.reviewReport.issues.map((issue) => issue.title)).toEqual(
+      expect.arrayContaining(["角色已知信息冲突", "伏笔未回收", "设定规则冲突"])
+    );
   });
 });

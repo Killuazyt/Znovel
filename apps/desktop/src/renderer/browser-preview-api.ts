@@ -2,15 +2,23 @@ import type {
   Chapter,
   ChapterPipelineResult,
   CharacterProfile,
+  ConversationDraftAction,
   ConversationMessage,
+  ConversationToolRun,
   Foreshadow,
   GenerationConfig,
   GenerationStepRun,
+  ChapterKnowledgeReference,
+  KnowledgeChunk,
   KnowledgeDocument,
+  KnowledgeSearchResult,
   MemoryEntry,
+  MemorySuggestion,
   OpenAICompatibleConfig,
   OutlineItem,
+  PlainTextChapterImportResult,
   Project,
+  ProjectImportResult,
   StoryBible,
   WorldItem
 } from "@znovel/shared";
@@ -24,11 +32,15 @@ interface PreviewState {
   outlines: OutlineItem[];
   foreshadows: Foreshadow[];
   memories: MemoryEntry[];
+  memorySuggestions: MemorySuggestion[];
   storyBibles: StoryBible[];
   generationConfigs: GenerationConfig[];
   generationStepRuns: GenerationStepRun[];
   knowledgeDocuments: KnowledgeDocument[];
+  knowledgeChunks: KnowledgeChunk[];
+  chapterKnowledgeReferences: ChapterKnowledgeReference[];
   conversationMessages: ConversationMessage[];
+  conversationToolRuns: ConversationToolRun[];
   modelConfig: OpenAICompatibleConfig;
 }
 
@@ -84,6 +96,7 @@ function defaultState(): PreviewState {
     outlines: [],
     foreshadows: [],
     memories: [],
+    memorySuggestions: [],
     storyBibles: [
       {
         id: entityId(),
@@ -99,7 +112,10 @@ function defaultState(): PreviewState {
     generationConfigs: [],
     generationStepRuns: [],
     knowledgeDocuments: [],
+    knowledgeChunks: [],
+    chapterKnowledgeReferences: [],
     conversationMessages: [],
+    conversationToolRuns: [],
     modelConfig: {
       baseURL: "https://api.openai.com/v1",
       model: "",
@@ -123,6 +139,33 @@ function loadState(): PreviewState {
 
 function saveState(state: PreviewState): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function segmentKnowledge(content: string): string[] {
+  const blocks = content
+    .replace(/\r\n/g, "\n")
+    .split(/(?=^#{1,6}\s+.+$)|\n{2,}/m)
+    .map((block) => block.trim())
+    .filter(Boolean);
+  return blocks.length > 0 ? blocks : content.trim() ? [content.trim()] : [];
+}
+
+function replaceKnowledgeChunks(state: PreviewState, document: KnowledgeDocument): void {
+  state.knowledgeChunks = state.knowledgeChunks.filter((chunk) => chunk.documentId !== document.id);
+  const chunks = segmentKnowledge(document.content);
+  for (const [index, content] of chunks.entries()) {
+    state.knowledgeChunks.push({
+      id: entityId(),
+      projectId: document.projectId,
+      documentId: document.id,
+      position: index + 1,
+      content,
+      tokenEstimate: Math.ceil(content.length / 2),
+      createdAt: timestamp()
+    });
+  }
+  document.segmentStatus = chunks.length > 0 ? "segmented" : "failed";
+  document.updatedAt = timestamp();
 }
 
 function mutate<T>(state: PreviewState, action: () => T): T {
@@ -174,7 +217,64 @@ export function createBrowserPreviewApi(): ZnovelApi {
           }
           Object.assign(project, input, { updatedAt: timestamp() });
           return project;
-        })
+        }),
+      exportBook: async () => null,
+      exportPackage: async () => null,
+      importPackage: async (): Promise<ProjectImportResult> =>
+        mutate(state, () => {
+          const now = timestamp();
+          const projectId = entityId();
+          const project: Project = {
+            id: projectId,
+            title: "Imported browser preview project",
+            premise: "Imported through the browser preview fallback.",
+            language: "zh",
+            genre: "preview",
+            targetChapters: 20,
+            targetWordsPerChapter: 3000,
+            status: "drafting",
+            createdAt: now,
+            updatedAt: now
+          };
+          state.projects.unshift(project);
+          state.storyBibles.push({
+            id: entityId(),
+            projectId,
+            coreSeed: "",
+            worldview: "",
+            characterMotivations: "",
+            trilogyStructure: "",
+            createdAt: now,
+            updatedAt: now
+          });
+          return { project, chapterCount: 0, knowledgeDocumentCount: 0, memoryCount: 0 };
+        }),
+      importTextChapters: async (projectId): Promise<PlainTextChapterImportResult> =>
+        mutate(state, () => {
+          const now = timestamp();
+          const existing = state.chapters.filter((item) => item.projectId === projectId);
+          const chapters: Chapter[] = [
+            {
+              id: entityId(),
+              projectId,
+              volumeId: null,
+              title: `Imported Chapter ${existing.length + 1}`,
+              position: existing.length + 1,
+              status: "draft",
+              markdown: "# Imported Chapter\n\nBrowser preview imported text.",
+              draftMarkdown: "# Imported Chapter\n\nBrowser preview imported text.",
+              acceptedMarkdown: "",
+              reviewNotes: "",
+              generationStatus: "idle",
+              summary: "",
+              createdAt: now,
+              updatedAt: now
+            }
+          ];
+          state.chapters.push(...chapters);
+          return { projectId, chapters, createdCount: chapters.length };
+        }),
+      backupToDirectory: async () => null
     },
     chapters: {
       list: async (projectId) => state.chapters.filter((item) => item.projectId === projectId).sort((a, b) => a.position - b.position),
@@ -288,6 +388,7 @@ export function createBrowserPreviewApi(): ZnovelApi {
             updatedAt: now
           };
           state.knowledgeDocuments.push(document);
+          replaceKnowledgeChunks(state, document);
           return document;
         }),
       update: async (documentId, input) =>
@@ -297,8 +398,58 @@ export function createBrowserPreviewApi(): ZnovelApi {
             throw new Error("Knowledge document not found.");
           }
           Object.assign(document, input, { updatedAt: timestamp() });
+          if (input.content !== undefined) {
+            replaceKnowledgeChunks(state, document);
+          }
           return document;
         })
+    },
+    knowledge: {
+      importFile: async (projectId) =>
+        mutate(state, () => {
+          const now = timestamp();
+          const document: KnowledgeDocument = {
+            id: entityId(),
+            projectId,
+            title: "Browser preview import",
+            source: "browser-preview",
+            content: "# Browser preview knowledge\n\nThis local preview document can be searched before chapter generation.",
+            segmentStatus: "pending",
+            createdAt: now,
+            updatedAt: now
+          };
+          state.knowledgeDocuments.push(document);
+          replaceKnowledgeChunks(state, document);
+          return document;
+        }),
+      search: async (projectId, query, limit = 5) => {
+        const lowered = query.toLowerCase();
+        return state.knowledgeChunks
+          .filter((chunk) => chunk.projectId === projectId)
+          .filter((chunk) => {
+            const document = state.knowledgeDocuments.find((item) => item.id === chunk.documentId);
+            return `${document?.title ?? ""}\n${document?.source ?? ""}\n${chunk.content}`.toLowerCase().includes(lowered.slice(0, 80));
+          })
+          .slice(0, limit)
+          .map((chunk): KnowledgeSearchResult => {
+            const document = state.knowledgeDocuments.find((item) => item.id === chunk.documentId);
+            return {
+              chunk,
+              documentTitle: document?.title ?? "Unknown",
+              documentSource: document?.source ?? "",
+              rank: 0,
+              snippet: chunk.content.slice(0, 180)
+            };
+          });
+      },
+      listChunks: async (documentId) => state.knowledgeChunks.filter((chunk) => chunk.documentId === documentId).sort((a, b) => a.position - b.position),
+      delete: async (documentId) =>
+        mutate(state, () => {
+          state.knowledgeDocuments = state.knowledgeDocuments.filter((item) => item.id !== documentId);
+          state.knowledgeChunks = state.knowledgeChunks.filter((chunk) => chunk.documentId !== documentId);
+          state.chapterKnowledgeReferences = state.chapterKnowledgeReferences.filter((reference) => state.knowledgeChunks.some((chunk) => chunk.id === reference.chunkId));
+        }),
+      listChapterReferences: async (chapterId) => state.chapterKnowledgeReferences.filter((reference) => reference.chapterId === chapterId)
     },
     conversation: {
       list: async (projectId) => state.conversationMessages.filter((item) => item.projectId === projectId),
@@ -314,6 +465,59 @@ export function createBrowserPreviewApi(): ZnovelApi {
           };
           state.conversationMessages.push(message);
           return message;
+        }),
+      listToolRuns: async (projectId) => state.conversationToolRuns.filter((item) => item.projectId === projectId).slice().reverse(),
+      previewAction: async (input) =>
+        mutate(state, () => {
+          const userMessage: ConversationMessage = {
+            id: entityId(),
+            projectId: input.projectId,
+            role: "user",
+            content: input.message,
+            toolName: null,
+            createdAt: timestamp()
+          };
+          state.conversationMessages.push(userMessage);
+          const action: ConversationDraftAction = {
+            id: entityId(),
+            projectId: input.projectId,
+            userMessageId: userMessage.id,
+            toolName: input.message.includes("角色") ? "createCharacter" : "summarizeProjectState",
+            riskLevel: input.message.includes("生成") ? "high" : "low",
+            summary: input.message.includes("角色") ? "创建角色资料" : "汇总项目状态",
+            target: "当前项目",
+            input: { instruction: input.message },
+            requiresConfirmation: true,
+            createdAt: timestamp()
+          };
+          return { userMessage, action };
+        }),
+      confirmAction: async (input) =>
+        mutate(state, () => {
+          const now = timestamp();
+          const run: ConversationToolRun = {
+            id: entityId(),
+            projectId: input.projectId,
+            userMessageId: input.action.userMessageId,
+            toolName: input.action.toolName,
+            status: "succeeded",
+            riskLevel: input.action.riskLevel,
+            inputSummary: input.action.summary,
+            outputSummary: `Preview executed ${input.action.toolName}.`,
+            error: null,
+            createdAt: now,
+            updatedAt: now
+          };
+          state.conversationToolRuns.push(run);
+          state.conversationMessages.push({
+            id: entityId(),
+            projectId: input.projectId,
+            role: "assistant",
+            content: run.outputSummary,
+            toolName: input.action.toolName,
+            createdAt: timestamp()
+          });
+          return { run, outputSummary: run.outputSummary };
         })
     },
     characters: {
@@ -429,6 +633,37 @@ export function createBrowserPreviewApi(): ZnovelApi {
     },
     memories: {
       list: async (projectId) => state.memories.filter((item) => item.projectId === projectId)
+    },
+    memorySuggestions: {
+      list: async (projectId) => state.memorySuggestions.filter((item) => item.projectId === projectId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      accept: async (suggestionId) =>
+        mutate(state, () => {
+          const suggestion = state.memorySuggestions.find((item) => item.id === suggestionId);
+          if (!suggestion) throw new Error("Memory suggestion not found.");
+          if (suggestion.status !== "pending") throw new Error("Only pending memory suggestions can be accepted.");
+          const now = timestamp();
+          suggestion.status = "accepted";
+          suggestion.updatedAt = now;
+          const memory: MemoryEntry = {
+            id: entityId(),
+            projectId: suggestion.projectId,
+            chapterId: suggestion.chapterId,
+            category: suggestion.category,
+            subject: suggestion.subject,
+            content: suggestion.content,
+            createdAt: now
+          };
+          state.memories.push(memory);
+          return { suggestion, memory };
+        }),
+      reject: async (suggestionId) =>
+        mutate(state, () => {
+          const suggestion = state.memorySuggestions.find((item) => item.id === suggestionId);
+          if (!suggestion) throw new Error("Memory suggestion not found.");
+          suggestion.status = "rejected";
+          suggestion.updatedAt = timestamp();
+          return suggestion;
+        })
     },
     agent: {
       runChapterPipeline: async (input) => {
@@ -551,6 +786,23 @@ export function createBrowserPreviewApi(): ZnovelApi {
           chapter.draftMarkdown = `# ${chapter.title}\n\nBrowser preview draft generated for this chapter.`;
           chapter.generationStatus = "draft_ready";
           chapter.updatedAt = now;
+          const references = state.knowledgeChunks
+            .filter((chunk) => chunk.projectId === input.projectId)
+            .slice(0, 5)
+            .map((chunk): ChapterKnowledgeReference => {
+              const document = state.knowledgeDocuments.find((item) => item.id === chunk.documentId);
+              return {
+                id: entityId(),
+                projectId: input.projectId,
+                chapterId: chapter.id,
+                chunkId: chunk.id,
+                documentTitle: document?.title ?? "Unknown",
+                documentSource: document?.source ?? "",
+                snippet: chunk.content.slice(0, 180),
+                createdAt: now
+              };
+            });
+          state.chapterKnowledgeReferences = state.chapterKnowledgeReferences.filter((reference) => reference.chapterId !== chapter.id).concat(references);
           state.generationStepRuns.push({
             id: entityId(),
             projectId: input.projectId,
@@ -564,7 +816,16 @@ export function createBrowserPreviewApi(): ZnovelApi {
             createdAt: now,
             updatedAt: now
           });
-          return { chapterId: chapter.id, draftMarkdown: chapter.draftMarkdown, reviewNotes: "", summary: "Browser preview draft generated." };
+          return {
+            chapterId: chapter.id,
+            draftMarkdown: chapter.draftMarkdown,
+            reviewNotes: "",
+            summary: "Browser preview draft generated.",
+            knowledgeReferences: references.map((reference) => {
+              const chunk = state.knowledgeChunks.find((item) => item.id === reference.chunkId)!;
+              return { chunk, documentTitle: reference.documentTitle, documentSource: reference.documentSource, rank: 0, snippet: reference.snippet };
+            })
+          };
         }),
       finalizeChapter: async (input) =>
         mutate(state, () => {
@@ -577,16 +838,29 @@ export function createBrowserPreviewApi(): ZnovelApi {
           chapter.status = "accepted";
           chapter.generationStatus = "accepted";
           chapter.updatedAt = now;
-          const memory: MemoryEntry = {
+          const reviewReport = {
+            summary: "浏览器预览审稿完成。",
+            issues: [
+              { dimension: "character" as const, severity: "warning" as const, title: "角色已知信息冲突", detail: "预览模式提示：确认角色是否知道本章信息。", suggestion: "定稿前检查角色视角。" },
+              { dimension: "foreshadow" as const, severity: "warning" as const, title: "伏笔未回收", detail: "预览模式提示：检查待回收伏笔。", suggestion: "决定本章强化或回收。" },
+              { dimension: "setting" as const, severity: "warning" as const, title: "设定规则冲突", detail: "预览模式提示：检查世界规则是否被破坏。", suggestion: "补充规则例外或改写冲突段落。" }
+            ],
+            foreshadowSuggestions: [{ foreshadowId: null, title: "Preview hook", action: "reinforce" as const, reason: "预览模式建议继续强化。" }]
+          };
+          chapter.reviewNotes = JSON.stringify(reviewReport);
+          const suggestion: MemorySuggestion = {
             id: entityId(),
             projectId: input.projectId,
             chapterId: chapter.id,
             category: "summary",
             subject: chapter.title,
             content: "Browser preview chapter finalized.",
-            createdAt: now
+            status: "pending",
+            source: "finalize",
+            createdAt: now,
+            updatedAt: now
           };
-          state.memories.push(memory);
+          state.memorySuggestions.push(suggestion);
           state.generationStepRuns.push({
             id: entityId(),
             projectId: input.projectId,
@@ -603,9 +877,12 @@ export function createBrowserPreviewApi(): ZnovelApi {
           return {
             chapterId: chapter.id,
             acceptedMarkdown,
-            summary: memory.content,
-            reviewNotes: "",
-            memoriesToCreate: [{ category: memory.category, subject: memory.subject, content: memory.content }],
+            summary: suggestion.content,
+            reviewNotes: reviewReport.summary,
+            reviewReport,
+            memorySuggestions: [{ category: suggestion.category, subject: suggestion.subject, content: suggestion.content }],
+            foreshadowSuggestions: reviewReport.foreshadowSuggestions,
+            memoriesToCreate: [],
             foreshadowsToResolve: []
           };
         })

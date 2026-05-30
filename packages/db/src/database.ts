@@ -19,6 +19,64 @@ function addColumnIfMissing(db: ZnovelDatabase, table: string, column: string, d
 }
 
 function applyDevMigrations(db: ZnovelDatabase): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS knowledge_chunks (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      document_id TEXT NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      token_estimate INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
+      content,
+      chunk_id UNINDEXED,
+      project_id UNINDEXED,
+      document_id UNINDEXED
+    );
+    CREATE TABLE IF NOT EXISTS chapter_knowledge_references (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+      chunk_id TEXT NOT NULL REFERENCES knowledge_chunks(id) ON DELETE CASCADE,
+      document_title TEXT NOT NULL,
+      document_source TEXT NOT NULL DEFAULT '',
+      snippet TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_document ON knowledge_chunks(document_id, position);
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_project ON knowledge_chunks(project_id, document_id);
+    CREATE INDEX IF NOT EXISTS idx_chapter_knowledge_references_chapter ON chapter_knowledge_references(chapter_id, created_at);
+    CREATE TABLE IF NOT EXISTS memory_suggestions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      chapter_id TEXT REFERENCES chapters(id) ON DELETE SET NULL,
+      category TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      source TEXT NOT NULL DEFAULT 'finalize',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_memory_suggestions_project ON memory_suggestions(project_id, status, created_at);
+    CREATE TABLE IF NOT EXISTS conversation_tool_runs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_message_id TEXT REFERENCES conversation_messages(id) ON DELETE SET NULL,
+      tool_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      risk_level TEXT NOT NULL,
+      input_summary TEXT NOT NULL,
+      output_summary TEXT NOT NULL DEFAULT '',
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_conversation_tool_runs_project ON conversation_tool_runs(project_id, created_at);
+  `);
+
   addColumnIfMissing(db, "projects", "genre", "genre TEXT NOT NULL DEFAULT ''");
   addColumnIfMissing(db, "projects", "target_chapters", "target_chapters INTEGER NOT NULL DEFAULT 20");
   addColumnIfMissing(db, "projects", "target_words_per_chapter", "target_words_per_chapter INTEGER NOT NULL DEFAULT 3000");
