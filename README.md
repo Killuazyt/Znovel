@@ -1,3 +1,4 @@
+做了一半，弃坑了，不会更新了
 # Znovel
 
 Znovel is a local-first desktop novel writing workbench built with Electron, React, TypeScript, and SQLite.
